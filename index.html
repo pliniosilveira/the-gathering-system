@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grimoire table mock</title>
+<meta name="claude:search" content="A mock virtual tabletop for a homebrew role-playing game played with trading cards. A story table in the centre shows the location and characters, a game master panel tells the scene, and a player playmat holds the hand, deck, graveyard and character card. You reveal two cards to resolve tests. Dark wooden table with a teal felt mat.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=IM+Fell+English+SC&family=IM+Fell+English:ital@0;1&display=swap">
+<style>
+/* Layout idea: a lamp-lit walnut table. Story cards sit on the wood, the GM reads from a paper page on the right, the player's teal felt mat runs along the bottom edge. */
+:root{
+  --walnut:#221812; --walnut-2:#2f221a; --walnut-3:#3d2d22;
+  --felt:#15403f; --felt-2:#0e2e2e; --stitch:#2d6a66;
+  --brass:#cda552; --brass-dim:#8a7139;
+  --page:#ebe1cb; --page-2:#ddd0b3; --ink:#241d15; --ink-soft:#5d5140;
+  --ember:#cf5a3c; --moss:#6fae6a; --chalk:#f1ead9; --dust:#a89a84;
+  --mW:#e9dfb9; --mU:#4f97cf; --mB:#6a5f73; --mR:#d2573c; --mG:#52a060; --mC:#a9a39a;
+  --font-display:'IM Fell English SC','Iowan Old Style','Palatino Linotype',serif;
+  --font-story:'IM Fell English','Iowan Old Style','Palatino Linotype',serif;
+  --font-body:'Alegreya Sans','Segoe UI',system-ui,sans-serif;
+  --cw:96px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--walnut);color:var(--chalk);font-family:var(--font-body);font-size:15px;line-height:1.4;
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;min-height:680px;
+  background-image:radial-gradient(ellipse at 38% 30%,rgba(255,214,150,.13),transparent 58%),repeating-linear-gradient(92deg,rgba(0,0,0,.10) 0 2px,transparent 2px 9px);
+}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+h1,h2,h3{font-family:var(--font-display);font-weight:400;margin:0;letter-spacing:.04em;text-wrap:balance}
+
+/* ---------- top bar ---------- */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 18px;border-bottom:1px solid var(--walnut-3);background:rgba(0,0,0,.22)}
+.bar h1{font-size:22px;color:var(--brass)}
+.bar .where{color:var(--dust);font-size:14px}
+.bar .spacer{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--walnut-3);background:var(--walnut-2);border-radius:999px;padding:4px 11px;font-size:13px;color:var(--chalk);white-space:nowrap}
+.chip b{font-weight:700}
+.chip.mock{border-color:var(--ember);color:#f0b9a8}
+.chip.mode{border-color:var(--brass-dim);color:var(--brass)}
+.chip.mode.combat{border-color:var(--ember);color:#ffb7a1;background:#3a1c15}
+button.chip:hover{border-color:var(--brass)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dust)}
+.dot.on{background:var(--moss)} .dot.off{background:var(--ember)}
+
+/* ---------- stage ---------- */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:16px;padding:14px 18px;min-height:0}
+.table{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;overflow:auto;padding-right:4px}
+.zone-label{font-family:var(--font-display);font-size:13px;letter-spacing:.12em;color:var(--brass);display:flex;align-items:center;gap:8px}
+.zone-label small{font-family:var(--font-body);letter-spacing:0;color:var(--dust);font-size:12px}
+.cast{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start}
+.group{display:flex;flex-direction:column;gap:6px}
+.group .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;min-height:calc(var(--cw)*1.4)}
+.table{--cw:112px}
+
+/* ---------- cards ---------- */
+.card{position:relative;width:var(--cw);aspect-ratio:5/7;border-radius:calc(var(--cw)*.055);border:0;padding:0;background:#18130f;box-shadow:0 3px 8px rgba(0,0,0,.55);overflow:hidden;flex:none;text-align:left;transition:transform .15s ease,margin .15s ease,box-shadow .15s ease;display:block}
+.card:hover{box-shadow:0 0 0 2px var(--brass),0 6px 14px rgba(0,0,0,.6)}
+.card .frame{position:absolute;inset:0;padding:5%;display:flex;flex-direction:column;gap:4%;background:var(--fc,#6f6a61);color:#17120d}
+.card .c-top{display:flex;justify-content:space-between;align-items:flex-start;gap:3px;background:rgba(255,255,255,.72);border-radius:3px;padding:2px 4px;font-size:calc(var(--cw)*.085);line-height:1.15;font-weight:700;min-height:22%}
+.card .c-cost{display:flex;gap:1px;flex:none}
+.card .c-art{display:grid;place-items:center;text-align:center;padding:4%;font-family:var(--font-display);font-size:calc(var(--cw)*.09);color:rgba(255,255,255,.9);flex:1;border-radius:3px;background:linear-gradient(160deg,rgba(0,0,0,.42),rgba(0,0,0,.12)),var(--fc,#6f6a61);border:1px solid rgba(0,0,0,.35)}
+.card .c-type{background:rgba(255,255,255,.72);border-radius:3px;padding:1px 4px;font-size:calc(var(--cw)*.072);line-height:1.2}
+.card .c-pt{position:absolute;right:5%;bottom:4%;background:#17120d;color:var(--chalk);border-radius:3px;padding:0 5px;font-weight:700;font-size:calc(var(--cw)*.1)}
+.card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
+.card.has-art img{opacity:1}
+.card.f-W{--fc:#d9cfa6}.card.f-U{--fc:#4f8fc4}.card.f-B{--fc:#6d6477}.card.f-R{--fc:#c9583f}.card.f-G{--fc:#55975e}.card.f-M{--fc:#c9a548}.card.f-C{--fc:#9a958c}.card.f-L{--fc:#8b7a5d}
+.card.tapped{transform:rotate(90deg);margin-inline:calc(var(--cw)*.2)}
+.pip{display:inline-grid;place-items:center;width:1.25em;height:1.25em;border-radius:50%;font-size:.82em;font-weight:700;color:#17120d;background:var(--mC);border:1px solid rgba(0,0,0,.45);line-height:1}
+.pip-W{background:var(--mW)}.pip-U{background:var(--mU)}.pip-B{background:var(--mB);color:#f1ead9}.pip-R{background:var(--mR)}.pip-G{background:var(--mG)}
+.badge{position:absolute;left:4%;top:4%;z-index:2;background:var(--ember);color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.6)}
+.badge.star{left:auto;right:4%;background:var(--brass);color:#17120d}
+.cardwrap{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cardwrap .cap{font-size:12px;color:var(--dust);max-width:calc(var(--cw) + 20px);text-align:center}
+.deckback{background:repeating-linear-gradient(45deg,#3a2a20 0 6px,#2c2018 6px 12px);border:2px solid var(--brass-dim);display:grid;place-items:center}
+.deckback span{font-family:var(--font-display);font-size:calc(var(--cw)*.3);color:var(--brass)}
+.empty-slot{width:var(--cw);aspect-ratio:5/7;border:1px dashed rgba(255,255,255,.25);border-radius:6px;display:grid;place-items:center;color:var(--dust);font-size:12px;flex:none;text-align:center;padding:4px}
+
+/* ---------- destiny test tray ---------- */
+.tray{border:1px solid var(--brass-dim);border-radius:10px;background:rgba(0,0,0,.28);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.tray.idle{border-style:dashed;border-color:var(--walnut-3);color:var(--dust)}
+.tray h2{font-size:18px;color:var(--chalk);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tray .dc{font-family:var(--font-body);font-size:13px;border-radius:999px;padding:2px 10px;font-weight:700;color:#17120d;background:var(--tc,var(--mC))}
+.tray .reveal{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.pick{display:flex;flex-direction:column;gap:6px;align-items:center}
+.pick .ord{font-size:12px;color:var(--dust);letter-spacing:.08em;text-transform:uppercase}
+.pick.used .card{box-shadow:0 0 0 3px var(--brass),0 6px 14px rgba(0,0,0,.6)}
+.pick button.sel{border:1px solid var(--walnut-3);background:var(--walnut-2);border-radius:6px;padding:3px 9px;font-size:13px}
+.pick.used button.sel{background:var(--brass);color:#17120d;border-color:var(--brass);font-weight:700}
+.math{flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px}
+.sum{font-size:26px;font-variant-numeric:tabular-nums;font-weight:700}
+.sum small{font-size:14px;font-weight:400;color:var(--dust)}
+.verdict{font-family:var(--font-display);font-size:20px}
+.verdict.ok{color:var(--moss)} .verdict.no{color:#f08a70}
+.btn{border:1px solid var(--brass-dim);background:var(--walnut-2);border-radius:7px;padding:7px 13px;font-weight:500}
+.btn:hover{border-color:var(--brass)}
+.btn.primary{background:var(--brass);color:#17120d;border-color:var(--brass);font-weight:700}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.on{background:#3a2f14;border-color:var(--brass);color:var(--brass)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.note{font-size:13px;color:var(--dust)}
+
+/* ---------- GM page ---------- */
+.gm{background:var(--page);color:var(--ink);border-radius:4px 10px 10px 4px;display:flex;flex-direction:column;min-height:0;box-shadow:0 10px 24px rgba(0,0,0,.5);border-left:6px solid var(--page-2)}
+.gm header{padding:12px 16px 8px;border-bottom:1px solid var(--page-2);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.gm header h2{font-size:19px}
+.gm header span{font-size:12px;color:var(--ink-soft)}
+.log{flex:1;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:12px;min-height:120px}
+.say{max-width:65ch}
+.say.gm-say{font-family:var(--font-story);font-size:17px;line-height:1.42}
+.say.you{align-self:flex-end;background:var(--page-2);border-radius:10px 10px 2px 10px;padding:6px 11px;font-size:14px}
+.say.sys{font-size:13px;color:var(--ink-soft);border-left:3px solid var(--brass);padding-left:9px}
+.say .mem{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-body);font-size:12px;color:var(--ink-soft);border:1px solid var(--page-2);border-radius:999px;padding:1px 8px;margin-top:6px}
+.options{padding:8px 16px;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--page-2)}
+.opt{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left;border:1px solid var(--page-2);background:#f5eedd;color:var(--ink);border-radius:7px;padding:7px 10px;font-size:14px}
+.opt:hover{border-color:var(--ink-soft)}
+.opt .tag{flex:none;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;color:#17120d;background:var(--tc,var(--page-2))}
+.ask{display:flex;gap:6px;padding:10px 16px 14px}
+.ask input{flex:1;min-width:0;border:1px solid var(--page-2);background:#f8f2e3;color:var(--ink);border-radius:7px;padding:7px 10px;font:inherit;font-size:14px}
+.ask button{border:1px solid var(--ink);background:var(--ink);color:var(--page);border-radius:7px;padding:7px 12px;font-weight:700}
+
+/* ---------- playmat ---------- */
+.mat{background:linear-gradient(var(--felt),var(--felt-2));border-top:3px solid #0a2222;padding:10px 18px 8px;box-shadow:0 -8px 20px rgba(0,0,0,.45)}
+.mat-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}
+.mat-head h2{font-size:16px;color:var(--brass)}
+.mat-head .btn{padding:4px 10px;font-size:13px;background:rgba(0,0,0,.25);border-color:var(--stitch)}
+.zones{display:flex;gap:10px;align-items:stretch;overflow-x:auto;padding-bottom:6px}
+.zone{border:1px dashed var(--stitch);border-radius:9px;padding:6px 9px 8px;display:flex;flex-direction:column;gap:6px;flex:none}
+.zone.grow{flex:1;min-width:230px}
+.zone .cards{display:flex;gap:8px;align-items:flex-start;min-height:calc(var(--cw)*1.4)}
+.zone.grow .cards{flex-wrap:wrap}
+.hero{display:flex;gap:10px}
+.track{display:flex;flex-direction:column;gap:6px;font-size:13px;min-width:132px}
+.track .line{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.track .num{font-variant-numeric:tabular-nums;font-weight:700;font-size:16px;min-width:3.4ch;text-align:center}
+.step{width:22px;height:22px;border-radius:5px;border:1px solid var(--stitch);background:rgba(0,0,0,.25);line-height:1;padding:0}
+.pool{display:flex;gap:4px;flex-wrap:wrap}
+.pool button{border:0;background:none;padding:0;font-size:17px}
+.pool button.spent .pip{opacity:.25}
+.count{font-variant-numeric:tabular-nums;color:var(--chalk);font-weight:700}
+.foot{font-size:12px;color:#9fbdb9;margin-top:4px}
+.foot a{color:inherit}
+
+/* ---------- overlays ---------- */
+.veil{position:fixed;inset:0;background:rgba(10,7,5,.72);display:grid;place-items:center;padding:16px;z-index:20}
+.veil[hidden]{display:none}
+.sheet{background:var(--walnut-2);border:1px solid var(--brass-dim);border-radius:12px;padding:16px;max-width:680px;width:100%;max-height:100%;overflow:auto;display:flex;gap:16px;flex-wrap:wrap}
+.sheet .big{--cw:230px}
+.sheet .info{flex:1;min-width:220px;display:flex;flex-direction:column;gap:9px}
+.sheet h3{font-size:21px;color:var(--brass)}
+.aff{display:flex;gap:5px;flex-wrap:wrap}
+.aff span{border-radius:999px;padding:1px 9px;font-size:13px;font-weight:700;color:#17120d}
+.pile{display:flex;flex-direction:column;gap:3px;font-size:14px}
+.doc{border:1px solid var(--walnut-3);border-radius:8px;padding:8px 10px;background:rgba(0,0,0,.2)}
+.doc b{color:var(--brass)}
+.doc p{margin:3px 0 0;font-size:13px;color:var(--dust)}
+
+@media (max-width:980px){
+  body{display:block;min-height:0}
+  .stage{grid-template-columns:1fr}
+  .gm{min-height:420px}
+  .table{overflow:visible}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <h1>Grimoire Table</h1>
+  <span class="where" id="where">Ravnica · Tenth District · Gateway Plaza</span>
+  <span class="spacer"></span>
+  <button class="chip mode" id="modeChip" type="button" title="Switch between exploration and combat"></button>
+  <button class="chip" id="memChip" type="button"><span class="dot"></span>Campaign memory</button>
+  <span class="chip" id="artChip"><span class="dot"></span>Card art: loading</span>
+  <span class="chip mock">Mock · scripted GM</span>
+</header>
+
+<main class="stage">
+  <section class="table" aria-label="Story table">
+    <div class="cast" id="cast"></div>
+    <div class="tray idle" id="tray"></div>
+  </section>
+
+  <aside class="gm" aria-label="Game master">
+    <header><h2>The Game Master</h2><span>scripted for this mock</span></header>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="options" id="options"></div>
+    <form class="ask" id="ask">
+      <input id="askInput" type="text" autocomplete="off" placeholder="Say what your character does" aria-label="Say what your character does">
+      <button type="submit">Say</button>
+    </form>
+  </aside>
+</main>
+
+<footer class="mat" aria-label="Your playmat">
+  <div class="mat-head">
+    <h2>Your playmat</h2>
+    <button class="btn" id="btnTurn" type="button">Next turn</button>
+    <button class="btn" id="btnRecharge" type="button">Recharge mana (15 min)</button>
+    <button class="btn" id="btnShort" type="button">Short rest</button>
+    <button class="btn" id="btnLong" type="button">Long rest</button>
+    <span class="note" id="matNote"></span>
+  </div>
+  <div class="zones" id="zones"></div>
+  <div class="foot">Mock: the GM is scripted, nothing is saved, and Google Docs is not connected. Grimoire Table is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Card images are loaded from Scryfall.</div>
+</footer>
+
+<div class="veil" id="veil" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script>
+"use strict";
+/* ================= card data ================= */
+const DB={
+  hero:{name:"Varra of the Rubblebelt",cost:"{R}{G}",cmc:2,colors:["R","G"],type:"Your character · Level 2",pt:"3/2",custom:true,text:"Haste"},
+  mountain:{name:"Mountain",cost:"",cmc:1,colors:["R"],type:"Basic Land",land:true},
+  forest:{name:"Forest",cost:"",cmc:1,colors:["G"],type:"Basic Land",land:true},
+  stomping:{name:"Stomping Ground",cost:"",cmc:1,colors:["R","G"],type:"Land",land:true},
+  turf:{name:"Gruul Turf",cost:"",cmc:1,colors:["R","G"],type:"Land",land:true},
+  skarrg:{name:"Skarrg, the Rage Pits",cost:"",cmc:1,colors:[],type:"Land",land:true},
+  solring:{name:"Sol Ring",cost:"{1}",cmc:1,colors:[],type:"Artifact",crit:"success"},
+  wastes:{name:"Wastes",cost:"",cmc:1,colors:[],type:"Basic Land",land:true,crit:"failure"},
+  shock:{name:"Shock",cost:"{R}",cmc:1,colors:["R"],type:"Instant"},
+  pelt:{name:"Pelt Collector",cost:"{G}",cmc:1,colors:["G"],type:"Creature",pt:"1/1"},
+  rancor:{name:"Rancor",cost:"{G}",cmc:1,colors:["G"],type:"Aura"},
+  zhur:{name:"Zhur-Taa Goblin",cost:"{R}{G}",cmc:2,colors:["R","G"],type:"Creature",pt:"2/2"},
+  emissary:{name:"Burning-Tree Emissary",cost:"{R/G}{R/G}",cmc:2,colors:["R","G"],type:"Creature",pt:"2/2"},
+  ambush:{name:"Domri's Ambush",cost:"{R}{G}",cmc:2,colors:["R","G"],type:"Sorcery"},
+  boots:{name:"Swiftfoot Boots",cost:"{2}",cmc:2,colors:[],type:"Equipment",equipment:true},
+  rhythm:{name:"Rhythm of the Wild",cost:"{1}{R}{G}",cmc:3,colors:["R","G"],type:"Enchantment"},
+  devil:{name:"Mayhem Devil",cost:"{1}{B}{R}",cmc:3,colors:["B","R"],type:"Creature",pt:"3/3"},
+  breaker:{name:"Gruul Spellbreaker",cost:"{1}{R}{G}",cmc:3,colors:["R","G"],type:"Creature",pt:"3/3"},
+  nabber:{name:"Treasure Nabber",cost:"{2}{R}",cmc:3,colors:["R"],type:"Creature",pt:"3/2"},
+  bend:{name:"Bolt Bend",cost:"{3}{R}",cmc:4,colors:["R"],type:"Instant"},
+  rampager:{name:"Ghor-Clan Rampager",cost:"{2}{R}{G}",cmc:4,colors:["R","G"],type:"Creature",pt:"4/4"},
+  // reserve
+  flail:{name:"Conqueror's Flail",cost:"{2}",cmc:2,colors:[],type:"Equipment",equipment:true},
+  wolfrun:{name:"Kessig Wolf Run",cost:"",cmc:1,colors:[],type:"Land",land:true},
+  tarpit:{name:"Rocky Tar Pit",cost:"",cmc:1,colors:["B","R"],type:"Land",land:true},
+  pilferer:{name:"Impulsive Pilferer",cost:"{R}",cmc:1,colors:["R"],type:"Creature",pt:"1/1"},
+  swash:{name:"Swashbuckler Extraordinaire",cost:"{2}{R}",cmc:3,colors:["R"],type:"Creature",pt:"3/3"},
+  // story table
+  plaza:{name:"Gateway Plaza",cost:"",cmc:1,colors:[],type:"Land · the place",land:true},
+  krenko:{name:"Krenko, Tin Street Kingpin",cost:"{2}{R}",cmc:3,colors:["R"],type:"Legendary Creature",pt:"1/2"},
+  dodger:{name:"Tin Street Dodger",cost:"{R}",cmc:1,colors:["R"],type:"Creature",pt:"1/1"},
+  warboss:{name:"Legion Warboss",cost:"{2}{R}",cmc:3,colors:["R"],type:"Creature",pt:"2/2"},
+  globe:{name:"Guild Globe",cost:"{2}",cmc:2,colors:[],type:"Artifact · the prize"}
+};
+const COLOR={W:"White",U:"Blue",B:"Black",R:"Red",G:"Green"};
+const ALLY={W:"GU",U:"WB",B:"UR",R:"BG",G:"RW"};
+const INNATE=["R","G"];
+
+function affinity(id,color){
+  const cols=DB[id].colors;
+  if(!cols.length) return 1;
+  let a=cols.includes(color)?3:0;
+  for(const c of ALLY[color]) if(cols.includes(c)) a++;
+  return a;
+}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+/* ================= state ================= */
+function freshState(){
+  const all=["mountain","forest","stomping","turf","skarrg","solring","wastes","shock","pelt","rancor","zhur","emissary","ambush","boots","rhythm","devil","breaker","nabber","bend","rampager"];
+  const hand=["shock","boots","stomping"], graveyard=["pelt","mountain"];
+  return {
+    hp:20,dmg:0,tapped:false,spent:[false,false],bank:[],treasure:2,
+    grimoire:shuffle(all.filter(c=>!hand.includes(c)&&!graveyard.includes(c))),
+    hand,graveyard,battlefield:[],exile:[],reserve:["flail","wolfrun","tarpit","pilferer","swash"],
+    table:[{id:"krenko",dmg:0,tapped:false,boss:true},{id:"dodger",dmg:0,tapped:false},{id:"globe",dmg:0,tapped:false,prop:true}],
+    combat:false,turn:0,drawnWastes:false,test:null,beat:"start",log:[],started:false
+  };
+}
+let S=freshState();
+
+/* ================= card art (Scryfall, polite queue) ================= */
+const artQueue=[];let artLoaded=0,artFailed=0,artTimer=null;const artUrls=new Map(),artPending=new Map();
+// One API lookup per card name, spaced out, then the static image URL is reused so re-renders never call the API again.
+function pump(){
+  if(artTimer) return;
+  artTimer=setInterval(()=>{const job=artQueue.shift();if(!job){clearInterval(artTimer);artTimer=null;return;}job();},120);
+}
+function resolveArt(name){
+  if(artUrls.has(name)) return Promise.resolve(artUrls.get(name));
+  if(artPending.has(name)) return artPending.get(name);
+  const p=new Promise(res=>{
+    artQueue.push(()=>fetch("https://api.scryfall.com/cards/named?fuzzy="+encodeURIComponent(name),{headers:{Accept:"application/json"}})
+      .then(r=>r.ok?r.json():null)
+      .then(j=>{const f=j&&(j.image_uris||(j.card_faces&&j.card_faces[0].image_uris));const u=f?f.normal:null;artUrls.set(name,u);if(!u) artFailed++;res(u);})
+      .catch(()=>{artUrls.set(name,null);artFailed++;res(null);})
+      .finally(artStatus));
+    pump();
+  });
+  artPending.set(name,p);return p;
+}
+function queueArt(img,name){
+  img.addEventListener("load",()=>{img.parentElement.classList.add("has-art");artLoaded++;artStatus();});
+  resolveArt(name).then(u=>{if(u) img.src=u;});
+}
+function artStatus(){
+  const chip=document.getElementById("artChip");
+  if(artLoaded>0) chip.innerHTML='<span class="dot on"></span>Card art: Scryfall';
+  else if(artFailed>0) chip.innerHTML='<span class="dot off"></span>Card art off here (remote images blocked)';
+}
+
+/* ================= card element ================= */
+function frameClass(c){ if(c.land) return "f-L"; if(c.colors.length>1) return "f-M"; if(!c.colors.length) return "f-C"; return "f-"+c.colors[0]; }
+function costHtml(cost){ return (cost||"").replace(/\{([^}]+)\}/g,(m,s)=>{const k=s.includes("/")?"M":s;const cls="WUBRG".includes(k)?" pip-"+k:"";return '<span class="pip'+cls+'">'+(s.includes("/")?"½":s)+'</span>';}); }
+function esc(s){return String(s).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));}
+function cardEl(id,onClick){
+  const c=DB[id];const el=document.createElement("button");el.type="button";el.className="card "+frameClass(c);
+  el.setAttribute("aria-label",c.name);
+  el.innerHTML='<span class="frame"><span class="c-top"><span>'+esc(c.name)+'</span><span class="c-cost">'+costHtml(c.cost)+'</span></span><span class="c-art">'+(c.custom?esc(c.text||""):"")+'</span><span class="c-type">'+esc(c.type)+'</span></span>'+(c.pt?'<span class="c-pt">'+c.pt+'</span>':'');
+  if(!c.custom){const img=document.createElement("img");img.alt="";el.appendChild(img);queueArt(img,c.name);}
+  if(onClick) el.addEventListener("click",onClick);
+  return el;
+}
+function wrap(el,cap,cls){const w=document.createElement("div");w.className="cardwrap"+(cls?" "+cls:"");w.appendChild(el);if(cap){const s=document.createElement("div");s.className="cap";s.innerHTML=cap;w.appendChild(s);}return w;}
+
+/* ================= story table ================= */
+function renderCast(){
+  const cast=document.getElementById("cast");cast.innerHTML="";
+  const place=document.createElement("div");place.className="group";
+  place.innerHTML='<div class="zone-label">Where you are</div>';
+  const pr=document.createElement("div");pr.className="row";pr.appendChild(wrap(cardEl("plaza",()=>inspect("plaza","view")),"Market day. Crowded, loud, many exits."));place.appendChild(pr);cast.appendChild(place);
+
+  const who=document.createElement("div");who.className="group";
+  who.innerHTML='<div class="zone-label">On the table <small>click a card to act on it</small></div>';
+  const row=document.createElement("div");row.className="row";
+  S.table.forEach((t,i)=>{
+    const c=DB[t.id];const el=cardEl(t.id,()=>inspect(t.id,"table",i));
+    if(t.tapped) el.classList.add("tapped");
+    if(t.dmg>0){const b=document.createElement("span");b.className="badge";b.textContent=t.dmg+" dmg";el.appendChild(b);}
+    if(t.boss){const b=document.createElement("span");b.className="badge star";b.textContent="★";b.title="Commander status";el.appendChild(b);}
+    const tough=c.pt?Number(c.pt.split("/")[1]):0;
+    const cap=t.prop?"What everyone wants":(t.dmg>=tough&&tough?(t.boss?"Knocked out":"Defeated"):(t.boss?"Boss · knocked out, not killed":"Common creature"));
+    row.appendChild(wrap(el,cap));
+  });
+  if(!S.table.length) row.innerHTML='<div class="empty-slot">Nothing here</div>';
+  who.appendChild(row);cast.appendChild(who);
+}
+
+/* ================= destiny test ================= */
+function startTest(color,dc,label,next){
+  S.test={color,dc,label,next,stage:"ready",cards:[],used:0,effort:false,lock:null};
+  renderTray();
+}
+function drawTop(){ return S.grimoire.length?S.grimoire.shift():null; }
+function revealTest(){
+  const t=S.test;t.cards=[drawTop(),drawTop()];
+  const missing=t.cards.filter(c=>c===null).length;
+  if(missing){S.hp=Math.max(0,S.hp-2*missing);sys("Exhaustion: your Grimoire is empty. "+(2*missing)+" damage to your HP, and the missing card counts as 0.");}
+  const first=t.cards[0]&&DB[t.cards[0]].crit;
+  if(first){t.lock=first;t.used=0;}
+  t.stage="revealed";renderAll();
+}
+function testResult(){
+  const t=S.test,[a,b]=t.cards;const usedId=t.cards[t.used];
+  const crit=usedId&&DB[usedId].crit;
+  const va=a?DB[a].cmc:0,vb=b?DB[b].cmc:0,aff=usedId?affinity(usedId,t.color):0;
+  const total=va+vb+aff+(t.effort?1:0);
+  let outcome=total>=t.dc?"success":"fail";
+  if(crit==="success") outcome="crit"; if(crit==="failure") outcome="botch";
+  return {va,vb,aff,total,outcome,usedId};
+}
+function confirmTest(){
+  const t=S.test,r=testResult();
+  t.cards.forEach((id,i)=>{ if(id===null) return; if(i===t.used||(t.effort&&!t.lock)) S.graveyard.push(id); else S.grimoire.push(id); });
+  shuffle(S.grimoire);
+  const words={success:"Success",fail:"Failure",crit:"Critical Success",botch:"Critical Failure"}[r.outcome];
+  const line=(r.outcome==="crit"||r.outcome==="botch")?words+" on "+DB[r.usedId].name+".":r.va+" + "+r.vb+" + "+r.aff+(t.effort?" + 1 (Effort)":"")+" = "+r.total+" against DC "+t.dc+". "+words+".";
+  sys(COLOR[t.color]+" test, "+t.label.toLowerCase()+": "+line+(r.usedId?" "+DB[r.usedId].name+" goes to your Graveyard.":""));
+  const next=t.next;S.test=null;
+  goBeat(next[(r.outcome==="success"||r.outcome==="crit")?"ok":"no"],r.outcome);
+}
+function renderTray(){
+  const tray=document.getElementById("tray");const t=S.test;
+  if(!t){tray.className="tray idle";tray.innerHTML='<div class="zone-label">Destiny test</div><div>No test in progress. When the GM calls for one, you reveal two cards from your Grimoire here.</div>';return;}
+  tray.className="tray";tray.style.setProperty("--tc","var(--m"+t.color+")");
+  let h='<h2>Destiny test: '+esc(t.label)+' <span class="dc">'+COLOR[t.color]+' · DC '+t.dc+'</span></h2>';
+  if(t.stage==="ready"){
+    h+='<div class="note">Reveal the top 2 cards of your Grimoire ('+S.grimoire.length+' left). Result = CMC + CMC + the color bonus of the card you narrate.</div><div class="btnrow"><button class="btn primary" id="tReveal" type="button">Reveal 2 cards</button></div>';
+    tray.innerHTML=h;document.getElementById("tReveal").onclick=revealTest;return;
+  }
+  tray.innerHTML=h+'<div class="reveal" id="tCards"></div>';
+  const box=document.getElementById("tCards");
+  t.cards.forEach((id,i)=>{
+    const p=document.createElement("div");p.className="pick"+(i===t.used?" used":"");
+    const ord=document.createElement("div");ord.className="ord";ord.textContent=i===0?"1st card":"2nd card";p.appendChild(ord);
+    if(id===null){const e=document.createElement("div");e.className="empty-slot";e.textContent="No card: counts 0";p.appendChild(e);}
+    else{
+      p.appendChild(cardEl(id,()=>inspect(id,"view")));
+      const b=document.createElement("button");b.type="button";b.className="sel";
+      b.textContent=(i===t.used?"Narrating · ":"Narrate this · ")+"CMC "+DB[id].cmc+", bonus +"+affinity(id,t.color);
+      if(t.lock) b.disabled=true; else b.onclick=()=>{t.used=i;renderTray();};
+      p.appendChild(b);
+    }
+    box.appendChild(p);
+  });
+  const r=testResult();const m=document.createElement("div");m.className="math";
+  let v="",cls="ok";
+  if(r.outcome==="crit") v="Critical Success";
+  else if(r.outcome==="botch"){v="Critical Failure";cls="no";}
+  else if(r.outcome==="success") v=r.total===t.dc?"Success, exactly":"Success";
+  else {v="Failure by "+(t.dc-r.total);cls="no";}
+  const lockNote=t.lock?'<div class="note">First-card lock: the first card revealed was a critical card, so the test ends at once.</div>':'';
+  const sum=(r.outcome==="crit"||r.outcome==="botch")?'<div class="sum">'+esc(DB[r.usedId].name)+'</div>':'<div class="sum">'+r.va+' + '+r.vb+' + '+r.aff+(t.effort?' + 1':'')+' = '+r.total+' <small>against DC '+t.dc+'</small></div>';
+  m.innerHTML=sum+'<div class="verdict '+cls+'">'+v+'</div>'+lockNote+'<div class="btnrow"><button class="btn'+(t.effort?' on':'')+'" id="tEffort" type="button">Effort: spend the other card for +1</button><button class="btn primary" id="tOk" type="button">Confirm</button></div><div class="note">The card you narrate goes to your Graveyard. The other returns to the Grimoire, which is shuffled.</div>';
+  box.appendChild(m);
+  const eff=document.getElementById("tEffort");
+  const canEffort=!t.lock&&r.outcome!=="botch"&&r.outcome!=="crit"&&t.cards.every(c=>c!==null);
+  eff.disabled=!canEffort&&!t.effort;eff.onclick=()=>{t.effort=!t.effort;renderTray();};
+  document.getElementById("tOk").onclick=confirmTest;
+}
+
+/* ================= GM script ================= */
+const BEATS={
+  start:{
+    say:"Market day at Gateway Plaza. Stalls crowd the old arch, hawkers shout over each other, and somewhere a street band is losing a fight with its own drummer. Your contact was right: the stolen Guild Globe is here. A Tin Street Dodger has it tucked under one arm, and he has just noticed you noticing him. Above the crowd, on a balcony hung with red cloth, Krenko watches the plaza like a man counting his money.",
+    mem:"Read from Campaign log: who hired you, and why the Globe matters",
+    ask:"What do you do?",
+    options:[
+      {label:"Slip through the crowd after the Dodger",test:["R",7],next:{ok:"caught",no:"lost"}},
+      {label:"Scan the plaza to see where he is heading",test:["U",5],next:{ok:"caught",no:"lost"}},
+      {label:"Shout a threat that stops him cold",test:["B",7],next:{ok:"caught",no:"lost"}}
+    ]},
+  caught:{
+    say:{success:"You are faster than the crowd is thick. Two steps, a shoulder, a hand on his collar, and the Dodger finds himself facing the wrong way with the Globe suddenly feeling very heavy. From the balcony, Krenko stops counting. He snaps his fingers once. A Legion Warboss shoulders out from behind a spice stall, already grinning.",
+         crit:"It could not have gone better. The Dodger turns to run and finds you already standing where he meant to go. The Globe is in your hands before he understands what happened. From the balcony, Krenko stops counting. He snaps his fingers once, and a Legion Warboss shoulders out from behind a spice stall."},
+    mem:"Saved to Campaign log: Krenko's crew now knows your face",
+    combat:true,addTable:[{id:"warboss",dmg:0,tapped:false}],
+    ask:"Combat begins. You started it, so you act first.",
+    options:[{label:"End the fight and close the scene",go:"wrap"}]},
+  lost:{
+    say:{fail:"The crowd closes like water. By the time you push past a cart of glass lanterns, the Dodger is three stalls away and whistling. Worse, the whistle was a signal. Krenko leans on his balcony rail and points, lazily, straight at you. A Legion Warboss shoulders out from behind a spice stall.",
+         botch:"You go left, the Dodger goes right, and a tower of crated lanterns goes everywhere. The whole plaza turns to look. Krenko actually applauds. Then he points, and a Legion Warboss shoulders out from behind a spice stall, cracking his knuckles."},
+    mem:"Saved to Campaign log: the Dodger escaped into the market with the Globe",
+    combat:true,addTable:[{id:"warboss",dmg:0,tapped:false}],
+    ask:"Combat begins. They were ready for you, so the Warboss acts first.",
+    options:[{label:"End the fight and close the scene",go:"wrap"}]},
+  wrap:{
+    say:"The plaza empties as fast as it filled. Shutters bang down, the band is long gone, and what is left of Krenko's welcome is limping toward Tin Street. Whatever happens next, the Kingpin will remember today.",
+    mem:"Saved to Campaign log and World state: end of scene summary",
+    endCombat:true,
+    ask:"The scene is over. A safe corner of the market would do for a Short Rest.",
+    options:[{label:"Play the scene again",reset:true}]}
+};
+function gmSay(text,mem){S.log.push({who:"gm",text,mem});renderLog();}
+function youSay(text){S.log.push({who:"you",text});renderLog();}
+function sys(text){S.log.push({who:"sys",text});renderLog();}
+function goBeat(id,outcome){
+  S.beat=id;const b=BEATS[id];
+  const text=typeof b.say==="string"?b.say:(b.say[outcome]||Object.values(b.say)[0]);
+  if(b.addTable) b.addTable.forEach(t=>{if(!S.table.some(x=>x.id===t.id)) S.table.push({...t});});
+  if(b.combat&&!S.combat) setCombat(true,true);
+  if(b.endCombat&&S.combat) setCombat(false,true);
+  gmSay(text,b.mem);
+  if(b.ask) sys(b.ask);
+  if(b.combat) sys("In this mock you move the pieces yourself, as at a real table: click your character to tap and attack, click an enemy to mark damage, click a card in your hand to play it.");
+  renderAll();
+}
+function renderLog(){
+  const log=document.getElementById("log");log.innerHTML="";
+  S.log.forEach(e=>{
+    const d=document.createElement("div");d.className="say "+(e.who==="gm"?"gm-say":e.who);
+    d.textContent=e.text;
+    if(e.mem){const m=document.createElement("div");m.innerHTML='<span class="mem"><span class="dot"></span>'+esc(e.mem)+' · mock</span>';d.appendChild(m);}
+    log.appendChild(d);
+  });
+  log.scrollTop=log.scrollHeight;
+}
+function renderOptions(){
+  const box=document.getElementById("options");box.innerHTML="";
+  const b=BEATS[S.beat];if(!b||S.test) {box.hidden=true;return;}
+  box.hidden=false;
+  b.options.forEach(o=>{
+    const btn=document.createElement("button");btn.type="button";btn.className="opt";
+    btn.innerHTML='<span>'+esc(o.label)+'</span>'+(o.test?'<span class="tag" style="--tc:var(--m'+o.test[0]+')">'+COLOR[o.test[0]]+' · DC '+o.test[1]+'</span>':'');
+    btn.onclick=()=>{
+      if(o.reset){S=freshState();boot();return;}
+      youSay(o.label+".");
+      if(o.test){sys("The GM calls for a "+COLOR[o.test[0]]+" test, DC "+o.test[1]+".");startTest(o.test[0],o.test[1],o.label,o.next);renderAll();}
+      else if(o.go) goBeat(o.go);
+    };
+    box.appendChild(btn);
+  });
+}
+document.getElementById("ask").addEventListener("submit",ev=>{
+  ev.preventDefault();const inp=document.getElementById("askInput");const v=inp.value.trim();if(!v) return;
+  youSay(v);inp.value="";
+  sys("Scripted mock: a live GM would answer this and decide whether it needs a test. For now, pick one of the listed actions.");
+});
+
+/* ================= playmat ================= */
+function manaPips(){
+  const box=document.createElement("div");box.className="pool";
+  INNATE.forEach((c,i)=>{const b=document.createElement("button");b.type="button";b.title="Innate "+COLOR[c]+" mana. Click to spend or restore.";b.className=S.spent[i]?"spent":"";b.innerHTML='<span class="pip pip-'+c+'">'+c+'</span>';b.onclick=()=>{S.spent[i]=!S.spent[i];renderMat();};box.appendChild(b);});
+  S.bank.forEach((c,i)=>{const b=document.createElement("button");b.type="button";b.title="Banked mana. Click to spend.";b.innerHTML='<span class="pip pip-'+c+'">'+c+'</span>';b.onclick=()=>{S.bank.splice(i,1);renderMat();};box.appendChild(b);});
+  return box;
+}
+function stepper(label,value,dec,inc){
+  const l=document.createElement("div");l.className="line";
+  l.innerHTML='<span>'+label+'</span>';
+  const g=document.createElement("span");g.style.display="flex";g.style.alignItems="center";g.style.gap="4px";
+  const m=document.createElement("button");m.type="button";m.className="step";m.textContent="−";m.setAttribute("aria-label",label+" down");m.onclick=dec;
+  const n=document.createElement("span");n.className="num";n.textContent=value;
+  const p=document.createElement("button");p.type="button";p.className="step";p.textContent="+";p.setAttribute("aria-label",label+" up");p.onclick=inc;
+  g.append(m,n,p);l.appendChild(g);return l;
+}
+function zone(title,sub,grow){
+  const z=document.createElement("div");z.className="zone"+(grow?" grow":"");
+  z.innerHTML='<div class="zone-label">'+title+(sub?' <small>'+sub+'</small>':'')+'</div>';
+  const c=document.createElement("div");c.className="cards";z.appendChild(c);return [z,c];
+}
+function renderMat(){
+  const zones=document.getElementById("zones");zones.innerHTML="";
+  // command zone
+  let [z,c]=zone("Command zone","your Living Card");
+  const hero=cardEl("hero",()=>{S.tapped=!S.tapped;renderMat();});if(S.tapped) hero.classList.add("tapped");
+  hero.title="Click to tap or untap";
+  const tr=document.createElement("div");tr.className="track";
+  tr.appendChild(stepper("Hit Points",S.hp+" / 20",()=>{S.hp=Math.max(0,S.hp-1);renderMat();},()=>{S.hp=Math.min(20,S.hp+1);renderMat();}));
+  tr.appendChild(stepper("Toughness damage",S.dmg+" / 2",()=>{S.dmg=Math.max(0,S.dmg-1);renderMat();},()=>{S.dmg++;renderMat();}));
+  tr.appendChild(stepper("Treasure",S.treasure,()=>{S.treasure=Math.max(0,S.treasure-1);renderMat();},()=>{S.treasure++;renderMat();}));
+  const ml=document.createElement("div");ml.className="line";ml.innerHTML="<span>Mana</span>";ml.appendChild(manaPips());tr.appendChild(ml);
+  if(S.dmg>=2){const k=document.createElement("div");k.className="note";k.style.color="#ffb7a1";k.textContent="Knocked out. Recast for your cost plus the Commander Tax.";tr.appendChild(k);}
+  c.className="hero";c.append(hero,tr);zones.appendChild(z);
+  // battlefield
+  [z,c]=zone("Battlefield","equipment, lands, allies",true);
+  if(!S.battlefield.length) c.innerHTML='<div class="empty-slot">Play a card from your hand</div>';
+  S.battlefield.forEach((id,i)=>c.appendChild(cardEl(id,()=>inspect(id,"battlefield",i))));
+  zones.appendChild(z);
+  // hand
+  [z,c]=zone("Hand",S.hand.length+" cards");
+  if(!S.hand.length) c.innerHTML='<div class="empty-slot">Empty until a rest</div>';
+  S.hand.forEach((id,i)=>c.appendChild(cardEl(id,()=>inspect(id,"hand",i))));
+  zones.appendChild(z);
+  // grimoire
+  [z,c]=zone("Grimoire",'<span class="count">'+S.grimoire.length+'</span> cards');
+  const deck=document.createElement("button");deck.type="button";deck.className="card deckback";deck.title="Draw a card";deck.innerHTML="<span>"+S.grimoire.length+"</span>";deck.onclick=()=>drawCard(true);
+  c.appendChild(deck);zones.appendChild(z);
+  // graveyard
+  [z,c]=zone("Graveyard",'<span class="count">'+S.graveyard.length+'</span>');
+  if(S.graveyard.length) c.appendChild(cardEl(S.graveyard[S.graveyard.length-1],()=>pile("Graveyard",S.graveyard)));
+  else c.innerHTML='<div class="empty-slot">Empty</div>';
+  zones.appendChild(z);
+  // reserve
+  [z,c]=zone("Reserve",'<span class="count">'+S.reserve.length+'</span>');
+  const res=document.createElement("button");res.type="button";res.className="card deckback";res.title="Cards you own outside the Grimoire";res.innerHTML="<span>"+S.reserve.length+"</span>";res.onclick=()=>pile("Reserve",S.reserve);
+  c.appendChild(res);zones.appendChild(z);
+
+  document.getElementById("btnTurn").hidden=!S.combat;
+  document.getElementById("btnRecharge").hidden=S.combat;
+  document.getElementById("btnShort").disabled=S.combat;document.getElementById("btnLong").disabled=S.combat;
+  document.getElementById("matNote").textContent=S.combat?"Turn "+S.turn+" · about "+(S.turn*15)+" minutes into the fight":"Exploration: your hand stays fixed until a rest.";
+  const chip=document.getElementById("modeChip");chip.textContent=S.combat?"Combat · turn "+S.turn:"Exploration";chip.className="chip mode"+(S.combat?" combat":"");
+}
+function drawCard(manual){
+  let id=drawTop();
+  if(id===null){S.hp=Math.max(0,S.hp-2);sys("Exhaustion: your Grimoire is empty. 2 damage to your HP.");renderAll();return;}
+  if(id==="wastes"&&!S.combat){S.grimoire.push(id);shuffle(S.grimoire);sys("You drew your Critical Failure card outside combat. It is shuffled back and you draw another.");id=drawTop();if(id===null){renderAll();return;}}
+  if(id==="wastes") S.drawnWastes=true;
+  S.hand.push(id);if(manual) sys("You draw "+DB[id].name+".");renderAll();
+}
+function setCombat(on,quiet){
+  if(on){S.combat=true;S.turn=1;S.bank=[];S.spent=[false,false];}
+  else{
+    S.combat=false;S.turn=0;S.bank=[];S.spent=[false,false];S.dmg=0;S.tapped=false;
+    const keep=[];S.battlefield.forEach(id=>{if(DB[id].equipment) keep.push(id); else S.graveyard.push(id);});S.battlefield=keep;
+    ["hand","graveyard","battlefield"].forEach(zn=>{const i=S[zn].indexOf("wastes");if(i>-1&&S.drawnWastes){S[zn].splice(i,1);S.grimoire.push("wastes");shuffle(S.grimoire);}});
+    S.drawnWastes=false;
+    while(S.hand.length>4){S.grimoire.push(S.hand.pop());}
+    shuffle(S.grimoire);
+    S.table.forEach(t=>{t.tapped=false;});
+    if(!quiet) sys("Combat ends. Toughness damage is cleared, banked mana is lost, and everything except Equipment leaves the battlefield.");
+  }
+  if(!quiet) renderAll();
+}
+document.getElementById("modeChip").onclick=()=>setCombat(!S.combat);
+document.getElementById("btnTurn").onclick=()=>{
+  S.turn++;S.tapped=false;
+  INNATE.forEach((c,i)=>{if(!S.spent[i]) S.bank.push(c);S.spent[i]=false;});
+  drawCard(false);sys("Turn "+S.turn+". You untap, unspent mana is banked, your innate mana returns, and you draw a card.");renderAll();
+};
+document.getElementById("btnRecharge").onclick=()=>{S.spent=[false,false];sys("Fifteen minutes pass. Your innate mana is ready again.");renderAll();};
+document.getElementById("btnShort").onclick=()=>{
+  const heal=Math.floor((20-S.hp)/2);S.hp+=heal;S.grimoire.push(...S.graveyard);S.graveyard=[];shuffle(S.grimoire);
+  sys("Short Rest. Your Graveyard returns to the Grimoire and you recover "+heal+" HP. Your hand stays as it is.");renderAll();
+};
+document.getElementById("btnLong").onclick=()=>{
+  S.hp=20;S.grimoire.push(...S.graveyard,...S.hand,...S.exile);S.graveyard=[];S.hand=[];S.exile=[];shuffle(S.grimoire);
+  for(let i=0;i<3;i++) drawCard(false);
+  sys("Long Rest. You are back to 20 HP with a full Grimoire and a new hand of 3.");renderAll();
+};
+
+/* ================= overlays ================= */
+const veil=document.getElementById("veil"),sheet=document.getElementById("sheet");
+function closeSheet(){veil.hidden=true;sheet.innerHTML="";}
+veil.addEventListener("click",e=>{if(e.target===veil) closeSheet();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape") closeSheet();});
+function actionBtn(label,fn,primary){const b=document.createElement("button");b.type="button";b.className="btn"+(primary?" primary":"");b.textContent=label;b.onclick=()=>{fn();closeSheet();renderAll();};return b;}
+function inspect(id,where,idx){
+  const c=DB[id];sheet.innerHTML="";
+  const big=document.createElement("div");big.className="big";big.appendChild(cardEl(id));sheet.appendChild(big);
+  const info=document.createElement("div");info.className="info";
+  let h='<h3>'+esc(c.name)+'</h3><div>'+esc(c.type)+(c.pt?' · '+c.pt:'')+'</div>';
+  if(c.crit) h+='<div class="note" style="color:var(--brass)">This is your Critical '+(c.crit==="success"?"Success":"Failure")+' card (Classic Mode).</div>';
+  h+='<div class="note">In a Destiny Test this card is worth <b>'+c.cmc+'</b>. If you narrate it, it adds:</div><div class="aff">'+Object.keys(COLOR).map(k=>'<span style="background:var(--m'+k+')'+(k==="B"?';color:#f1ead9':'')+'">'+COLOR[k]+' +'+affinity(id,k)+'</span>').join("")+'</div>';
+  info.innerHTML=h;
+  const row=document.createElement("div");row.className="btnrow";
+  if(where==="hand"){
+    row.appendChild(actionBtn(c.land?"Play this land":"Put on the battlefield",()=>{S.hand.splice(idx,1);S.battlefield.push(id);sys("You play "+c.name+".");},true));
+    if(!c.land&&!c.equipment) row.appendChild(actionBtn("Cast, then to Graveyard",()=>{S.hand.splice(idx,1);S.graveyard.push(id);sys("You cast "+c.name+". It goes on the Stack, then to your Graveyard.");}));
+  }
+  if(where==="battlefield"){
+    row.appendChild(actionBtn("Send to Graveyard",()=>{S.battlefield.splice(idx,1);S.graveyard.push(id);}));
+    row.appendChild(actionBtn("Return to hand",()=>{S.battlefield.splice(idx,1);S.hand.push(id);}));
+  }
+  if(where==="table"){
+    const t=S.table[idx];
+    if(!t.prop){
+      row.appendChild(actionBtn("Mark 1 damage",()=>{t.dmg++;},true));
+      row.appendChild(actionBtn("Remove 1 damage",()=>{t.dmg=Math.max(0,t.dmg-1);}));
+      row.appendChild(actionBtn(t.tapped?"Untap":"Tap",()=>{t.tapped=!t.tapped;}));
+    }
+    row.appendChild(actionBtn("Take off the table",()=>{S.table.splice(idx,1);}));
+  }
+  row.appendChild(actionBtn("Close",()=>{}));
+  info.appendChild(row);sheet.appendChild(info);veil.hidden=false;
+}
+function pile(title,ids){
+  sheet.innerHTML="";const info=document.createElement("div");info.className="info";
+  info.innerHTML='<h3>'+title+' · '+ids.length+' cards</h3><div class="pile">'+(ids.length?ids.map(i=>'<div>'+esc(DB[i].name)+' <span class="note">· CMC '+DB[i].cmc+'</span></div>').join(""):'<div class="note">Empty.</div>')+'</div>';
+  const row=document.createElement("div");row.className="btnrow";row.appendChild(actionBtn("Close",()=>{}));info.appendChild(row);sheet.appendChild(info);veil.hidden=false;
+}
+document.getElementById("memChip").onclick=()=>{
+  sheet.innerHTML="";const info=document.createElement("div");info.className="info";
+  info.innerHTML='<h3>Campaign memory</h3><div class="note">In the real version the GM reads these Google Docs before each scene and writes to them after it, so the campaign survives between sessions. This mock is not connected to Google Docs: the entries below are examples.</div>'
+   +'<div class="doc"><b>Campaign log</b><p>One entry per scene: what happened, what changed, open threads. Example: hired by a guild clerk to recover a stolen Guild Globe from Krenko\'s crew.</p></div>'
+   +'<div class="doc"><b>Characters</b><p>Each player\'s Living Card, level, Grimoire list, Reserve, HP and Treasure.</p></div>'
+   +'<div class="doc"><b>World state</b><p>Places visited, lands earned, and how each faction feels about the party.</p></div>'
+   +'<div class="doc"><b>Rulebook v4.1</b><p>The rules the GM follows when it calls for tests and runs combat.</p></div>';
+  const row=document.createElement("div");row.className="btnrow";row.appendChild(actionBtn("Close",()=>{}));info.appendChild(row);sheet.appendChild(info);veil.hidden=false;
+};
+
+/* ================= boot ================= */
+function renderAll(){renderCast();renderTray();renderMat();renderOptions();}
+function boot(){
+  if(!S.started){S.started=true;S.log=[];goBeat("start");}
+  renderAll();renderLog();
+}
+window.claude?.hot?.snapshot?.(()=>S);
+function start(data){ if(data&&data.grimoire) S=data; boot(); setTimeout(artStatus,6000); }
+if(window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data??{});
+</script>
+</body>
+</html>
