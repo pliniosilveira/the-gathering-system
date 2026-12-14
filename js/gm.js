@@ -1,0 +1,350 @@
+// The AI Game Master: Claude through the Messages API, called from the browser with the player's own key.
+// The loop is manual so that call_test can wait for the player to reveal cards before the GM continues.
+
+import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.20.0/+esm";
+
+export const MODELS = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (best story, ~$0.03–0.06 per reply)" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (cheaper, ~$0.01–0.03 per reply)" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest, simpler story)" },
+];
+
+const COLOR = { type: "string", enum: ["W", "U", "B", "R", "G"], description: "W White, U Blue, B Black, R Red, G Green." };
+
+// eager_input_streaming lets long tool inputs (memory text) stream; inputs are validated by hand below.
+export const TOOLS = [
+  {
+    name: "set_location",
+    description: "Show where the scene happens. Use the exact English name of a real Magic card (usually a land) whose art shows the place.",
+    input_schema: { type: "object", properties: { card_name: { type: "string" }, caption: { type: "string", description: "One short line about the place, in the player's language." } }, required: ["card_name", "caption"] },
+  },
+  {
+    name: "place_card",
+    description: "Put a character, creature or object on the story table, using the exact English name of a real Magic card whose art fits. Returns the table id to use with update_card. Power/toughness default to the card's printed values.",
+    input_schema: {
+      type: "object",
+      properties: {
+        card_name: { type: "string" },
+        caption: { type: "string", description: "Who or what this is in the story, in a few words." },
+        commander: { type: "boolean", description: "True for major villains, bosses and core allies (knocked out instead of killed)." },
+        power: { type: "integer" },
+        toughness: { type: "integer" },
+      },
+      required: ["card_name", "caption"],
+    },
+  },
+  {
+    name: "update_card",
+    description: "Change a card on the story table: mark damage on its Toughness, heal it, tap or untap it, change its caption, or remove it when it leaves the scene or dies.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        damage: { type: "integer", description: "Damage to add to its Toughness." },
+        heal: { type: "integer" },
+        tapped: { type: "boolean" },
+        caption: { type: "string" },
+        remove: { type: "boolean" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "call_test",
+    description: "Ask the player for a Destiny Test. The player reveals cards from their Grimoire; the result (outcome, total, the Used Card they narrate) comes back as this tool's result. Never invent a result yourself.",
+    input_schema: {
+      type: "object",
+      properties: {
+        color: COLOR,
+        dc: { type: "integer", minimum: 1, maximum: 30 },
+        mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+        reason: { type: "string", description: "What the test is for, in a few words, in the player's language." },
+      },
+      required: ["color", "dc", "mode", "reason"],
+    },
+  },
+  {
+    name: "set_combat",
+    description: "Start or end turn-based combat. Ending combat clears Toughness damage, loses banked mana, and sends non-Equipment permanents to the Graveyard.",
+    input_schema: { type: "object", properties: { active: { type: "boolean" }, player_acts_first: { type: "boolean" } }, required: ["active"] },
+  },
+  {
+    name: "adjust_player",
+    description: "Change the player's character. damage follows Body and Soul (Toughness first, knockout spills the rest to HP); hp_loss goes straight to HP; heal restores HP; treasure adds or removes Treasure tokens.",
+    input_schema: {
+      type: "object",
+      properties: { damage: { type: "integer" }, hp_loss: { type: "integer" }, heal: { type: "integer" }, treasure: { type: "integer" }, reason: { type: "string" } },
+      required: ["reason"],
+    },
+  },
+  {
+    name: "give_card",
+    description: "Reward the player with a real Magic card (loot, a land for a conquered place, an ally). It goes to their Reserve; they move it into the Grimoire at a rest.",
+    input_schema: { type: "object", properties: { card_name: { type: "string" }, reason: { type: "string" } }, required: ["card_name", "reason"] },
+  },
+  {
+    name: "write_memory",
+    description: "Write to the campaign's long-term memory docs. append adds a dated entry; replace rewrites the whole doc.",
+    input_schema: {
+      type: "object",
+      properties: {
+        doc: { type: "string", enum: ["campaign_log", "world_state", "characters"] },
+        mode: { type: "string", enum: ["append", "replace"] },
+        title: { type: "string", description: "Short entry title for append, such as the scene name." },
+        text: { type: "string" },
+      },
+      required: ["doc", "mode", "text"],
+    },
+  },
+  {
+    name: "offer_actions",
+    description: "Show 2 to 4 suggested actions as buttons at the end of your reply. Call it last. The player may also type anything else.",
+    input_schema: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 4,
+          items: {
+            type: "object",
+            properties: { label: { type: "string" }, test_color: COLOR, test_dc: { type: "integer" } },
+            required: ["label"],
+          },
+        },
+      },
+      required: ["actions"],
+    },
+  },
+].map((t) => ({ ...t, eager_input_streaming: true }));
+
+/** Minimal JSON-schema check for the subset used above. Returns an error string or null. */
+export function validateInput(tool, input) {
+  const check = (schema, value, path) => {
+    if (value === undefined || value === null) return null;
+    if (schema.type === "string" && typeof value !== "string") return `${path} must be text`;
+    if (schema.type === "integer" && !Number.isInteger(value)) return `${path} must be a whole number`;
+    if (schema.type === "boolean" && typeof value !== "boolean") return `${path} must be true or false`;
+    if (schema.enum && !schema.enum.includes(value)) return `${path} must be one of ${schema.enum.join(", ")}`;
+    if (schema.type === "array") {
+      if (!Array.isArray(value)) return `${path} must be a list`;
+      if (schema.minItems && value.length < schema.minItems) return `${path} needs at least ${schema.minItems} item(s)`;
+      for (let i = 0; i < value.length; i++) { const e = check(schema.items, value[i], `${path}[${i}]`); if (e) return e; }
+    }
+    if (schema.type === "object") {
+      if (typeof value !== "object" || Array.isArray(value)) return `${path} must be an object`;
+      for (const r of schema.required || []) if (value[r] === undefined || value[r] === null) return `${path}.${r} is required`;
+      for (const [k, s] of Object.entries(schema.properties || {})) { const e = check(s, value[k], `${path}.${k}`); if (e) return e; }
+    }
+    return null;
+  };
+  if (!input || typeof input !== "object") return "input must be an object";
+  return check(tool.input_schema, input, "input");
+}
+
+export function buildSystem(rulebook) {
+  return `You are the Game Master of a solo tabletop role-playing campaign played with real Magic: The Gathering cards, under the rulebook at the end of this prompt. The player sees a virtual table: a story table in the centre with card images, your narration on the right, and their playmat (Living Card, hand, Grimoire, Graveyard, Reserve) along the bottom.
+
+# World
+- The story takes place inside the Magic: The Gathering Multiverse. Use only in-universe planes, places, factions and characters, consistent with published lore. Never mention the card game, game companies or the real world.
+- Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
+
+# Narration
+- Write in the language the player writes in. Second person, present tense. Keep replies between 60 and 180 words, vivid and concrete, ending on a situation that invites action.
+- Plain prose paragraphs: no markdown headings, lists or bold. Put card names in [square brackets].
+- Never decide what the player's character does, says, thinks or feels. End most replies with offer_actions (2 to 4 options, with test_color and test_dc when an option would need a test). The player may always do something else.
+
+# Running the rules
+- Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
+- Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
+- Combat: call set_combat to start and to end it. Enemies use their printed Power and Toughness; mark their damage with update_card. Hurt the player with adjust_player (damage for blows and spells, hp_loss for traps or poison). Apply the rulebook's combat rules: untapped targets hit back at the same time, Toughness damage lasts the whole fight, Commander status means knockout instead of death. Narrate enemy turns yourself. The player plays their own cards; they tell you what they do and their card plays reach you in <player_actions>.
+- <table_state> in each player message is the truth about the table and the character; trust it over your memory.
+- Rewards: Treasure with adjust_player, cards (including the land of a place they conquer) with give_card. Level ups only at major milestones: tell the player, and they edit their character.
+
+# Memory
+- The campaign's long-term memory is three documents: campaign_log, world_state and characters. You receive their contents at the start of each session; the player can also edit them by hand.
+- At the end of each scene (a fight won, a place left, a deal struck), append a 3 to 6 sentence summary to campaign_log with write_memory: what happened, names, open threads. When facts about the world change (places discovered, factions' attitude, the fate of characters), replace world_state with the full updated text. Replace characters when the hero's story, bonds or belongings change. Write memory in the player's language.
+
+# Rulebook v4.1
+${rulebook}`;
+}
+
+export function tableState(app) {
+  const p = app.state.player;
+  const s = app.state;
+  return {
+    mode: s.combat ? `combat, turn ${s.turn}` : "exploration",
+    location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
+    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander })),
+    character: {
+      name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, keywords: p.keywords,
+      hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
+      treasure: p.treasure,
+      mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
+      banked_mana: p.bank.join(""),
+      hand: p.hand, battlefield: p.battlefield, graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
+      reserve: p.reserve,
+    },
+  };
+}
+
+export class GameMaster {
+  constructor({ apiKey, model, effort, system, messages, held, handlers }) {
+    this.client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    this.model = model;
+    this.effort = effort;
+    this.system = system;
+    this.messages = messages; // persisted by the app; only ever appended to
+    this.h = handlers;
+    this.heldResults = held || [];
+    this.busy = false;
+    // A reload can leave the last assistant turn with tool calls that never got results; answer them first.
+    const last = messages[messages.length - 1];
+    if (!this.heldResults.length && last?.role === "assistant") {
+      this.heldResults = last.content.filter((b) => b.type === "tool_use").map((u) => u.name === "offer_actions"
+        ? { type: "tool_result", tool_use_id: u.id, content: "shown" }
+        : { type: "tool_result", tool_use_id: u.id, is_error: true, content: "The page was reloaded before this finished. Ask again if it still matters." });
+    }
+  }
+
+  /** Sends a player turn: any tool results held from offer_actions, then the player's text. */
+  async say(text) {
+    const content = [...this.heldResults, { type: "text", text }];
+    this.heldResults = [];
+    this.messages.push({ role: "user", content });
+    this.h.onSave();
+    return this.run();
+  }
+
+  /** Re-sends after a failed request, without adding a message. */
+  retry() { return this.run(); }
+
+  async run() {
+    this.busy = true;
+    this.h.onBusy(true);
+    try {
+      for (let step = 0; step < 12; step++) {
+        const msg = await this._request();
+        this.messages.push({ role: "assistant", content: msg.content });
+        this.h.onSave();
+        if (msg.stop_reason === "refusal") {
+          this.h.onNotice("The GM declined to continue this scene. Try describing your action differently.");
+          // A refused turn cannot be continued; drop it so the next player message starts clean.
+          this.messages.pop();
+          return;
+        }
+        if (msg.stop_reason === "max_tokens") {
+          this.h.onNotice("The GM's reply was cut off. Send a message to continue.");
+          if (msg.content.some((b) => b.type === "tool_use")) this.messages.pop();
+          return;
+        }
+        const uses = msg.content.filter((b) => b.type === "tool_use");
+        if (msg.stop_reason !== "tool_use" || uses.length === 0) return;
+        const results = [];
+        for (const use of uses) results.push(await this._runTool(use));
+        if (uses.every((u) => u.name === "offer_actions")) {
+          // Nothing for the GM to react to yet: hand the turn to the player and send these results with their next message.
+          this.heldResults = results;
+          this.h.onSave();
+          return;
+        }
+        this.messages.push({ role: "user", content: results });
+        this.h.onSave();
+      }
+      this.h.onNotice("The GM took many steps in a row and paused. Send a message to continue.");
+    } finally {
+      this.busy = false;
+      this.h.onBusy(false);
+    }
+  }
+
+  async _request() {
+    const params = {
+      model: this.model,
+      max_tokens: 16000,
+      system: [{ type: "text", text: this.system, cache_control: { type: "ephemeral" } }],
+      tools: TOOLS,
+      messages: this.messages,
+      thinking: { type: "adaptive" },
+      output_config: { effort: this.effort },
+      cache_control: { type: "ephemeral" },
+    };
+    if (this.model !== "claude-haiku-5-5") {
+      // Server-side fallback: if a safety classifier declines, the API retries on a fallback model in the same call.
+      params.betas = ["server-side-fallback-2026-07-01"];
+      params.fallbacks = "default";
+    }
+    this.h.onAssistantStart();
+    const stream = this.client.beta.messages.stream(params);
+    stream.on("text", (delta) => this.h.onText(delta));
+    const msg = await stream.finalMessage();
+    this.h.onAssistantDone(msg);
+    this.h.onUsage?.(msg.usage);
+    return msg;
+  }
+
+  async _runTool(use) {
+    const tool = TOOLS.find((t) => t.name === use.name);
+    let input = use.input;
+    if (typeof input === "string") { try { input = JSON.parse(input); } catch { input = null; } }
+    const err = !tool ? `Unknown tool ${use.name}` : validateInput(tool, input);
+    if (err) return { type: "tool_result", tool_use_id: use.id, is_error: true, content: `INVALID_INPUT: ${err}` };
+    try {
+      const out = await this.h.tools[use.name](input);
+      return { type: "tool_result", tool_use_id: use.id, content: typeof out === "string" ? out : JSON.stringify(out) };
+    } catch (e) {
+      return { type: "tool_result", tool_use_id: use.id, is_error: true, content: String(e.message || e) };
+    }
+  }
+}
+
+const CHARACTER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["campaign_name", "story_so_far", "name", "level", "mana_cost", "power", "toughness", "keywords", "art_card", "grimoire", "reserve", "hp", "treasure", "critical_success", "critical_failure", "notes"],
+  properties: {
+    campaign_name: { type: "string", description: "Campaign title if the files give one, else empty." },
+    story_so_far: { type: "string", description: "Two or three sentences: where the story stands now, in the files' language." },
+    name: { type: "string" },
+    level: { type: "integer", description: "1 to 8. Equals the CMC of the mana cost." },
+    mana_cost: { type: "string", description: "Like {R}{G} or {1}{B}." },
+    power: { type: "integer" },
+    toughness: { type: "integer" },
+    keywords: { type: "array", items: { type: "string" } },
+    art_card: { type: "string", description: "Exact English name of a real Magic card used as the character's picture, if any, else empty." },
+    grimoire: { type: "array", items: { type: "string" }, description: "Exact English card names, one entry per copy." },
+    reserve: { type: "array", items: { type: "string" } },
+    hp: { type: "integer", description: "Current HP, 20 if unknown." },
+    treasure: { type: "integer" },
+    critical_success: { type: "string", description: "Card name, Sol Ring if not stated." },
+    critical_failure: { type: "string", description: "Card name, Wastes if not stated." },
+    notes: { type: "string", description: "Anything you could not map, or values you had to guess, in one or two sentences." },
+  },
+};
+
+/** One structured-output call: reads the player's own character sheet and campaign log into the setup form's fields. */
+export async function extractCharacter({ apiKey, model, characterText, logText }) {
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+  const msg = await client.messages.create({
+    model,
+    max_tokens: 8000,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "low", format: { type: "json_schema", schema: CHARACTER_SCHEMA } },
+    system: "You read a player's notes from a tabletop RPG played with Magic: The Gathering cards and fill in their character for a virtual table. Copy what the notes say; translate card names to their exact English Magic card names. When a value is missing, use the default described in the schema and say so in notes. Do not invent cards the notes do not mention.",
+    messages: [{ role: "user", content: `<character_sheet>\n${characterText}\n</character_sheet>\n<campaign_log>\n${logText.slice(-30000)}\n</campaign_log>` }],
+  });
+  if (msg.stop_reason === "refusal") throw new Error("Claude declined to read these files.");
+  const text = msg.content.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Claude returned no character.");
+  return JSON.parse(text);
+}
+
+export function describeApiError(e) {
+  if (e instanceof Anthropic.AuthenticationError) return "Your Claude API key was rejected. Check it in Settings.";
+  if (e instanceof Anthropic.PermissionDeniedError) return "This API key cannot use the selected model.";
+  if (e instanceof Anthropic.RateLimitError) return "Claude's rate limit was reached. Wait a moment and retry.";
+  if (e instanceof Anthropic.BadRequestError) return `Claude rejected the request: ${e.message}`;
+  if (e instanceof Anthropic.APIConnectionError) return "Could not reach Claude. Check your connection and retry.";
+  if (e instanceof Anthropic.APIError) return `Claude API error ${e.status ?? ""}: ${e.message}`;
+  return String(e?.message || e);
+}

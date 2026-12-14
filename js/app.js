@@ -1,0 +1,1142 @@
+import * as R from "./rules.js";
+import * as SF from "./scryfall.js";
+import { LocalStore, DriveStore, NeedsGoogleSignIn, DOCS } from "./storage.js";
+import { GameMaster, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
+
+/* ================= helpers ================= */
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (k === "style") for (const [sk, sv] of Object.entries(v)) el.style.setProperty(sk, sv);
+    else if (["value", "checked", "disabled", "selected", "hidden", "type"].includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const $ = (id) => document.getElementById(id);
+const today = () => new Date().toISOString().slice(0, 10);
+
+const PRICES = { // $ per million tokens: input, output, cache read
+  "claude-opus-5-5": [4, 20, 0.2],
+  "claude-sonnet-5-5": [2, 10, 0.1],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01],
+};
+
+const SAMPLE = {
+  name: "Varra of the Rubblebelt", level: 2, cost: "{R}{G}", power: 3, toughness: 2, keywords: "Haste", art: "Zhur-Taa Goblin",
+  grimoire: `Mountain
+Forest
+Stomping Ground
+Gruul Turf
+Skarrg, the Rage Pits
+Sol Ring
+Wastes
+Shock
+Pelt Collector
+Rancor
+Zhur-Taa Goblin
+Burning-Tree Emissary
+Domri's Ambush
+Swiftfoot Boots
+Rhythm of the Wild
+Mayhem Devil
+Gruul Spellbreaker
+Treasure Nabber
+Bolt Bend
+Ghor-Clan Rampager`,
+  reserve: `Conqueror's Flail
+Impulsive Pilferer
+Swashbuckler Extraordinaire`,
+  premise: "Ravnica, the Tenth District. My character is a Gruul runner who does odd jobs in the city. A guild clerk has hired them to recover a stolen Guild Globe before the guild finds out it is gone.",
+};
+
+/* ================= settings ================= */
+
+const settings = Object.assign(
+  { model: "claude-opus-5-5", effort: "medium", storage: "drive", googleClientId: "", googleApiKey: "" },
+  JSON.parse(localStorage.getItem("tgs.settings") || "{}"),
+);
+function saveSettings() { localStorage.setItem("tgs.settings", JSON.stringify(settings)); }
+function apiKey() { return sessionStorage.getItem("tgs.key") || localStorage.getItem("tgs.key") || ""; }
+function setKey(k, remember) {
+  sessionStorage.setItem("tgs.key", k);
+  if (remember) localStorage.setItem("tgs.key", k); else localStorage.removeItem("tgs.key");
+}
+
+/* ================= app state ================= */
+
+const app = { store: null, id: null, state: null, gm: null, test: null, rulebook: null, current: null, cost: 0, busy: false };
+const getCard = (n) => (n && (app.state?.cards?.[n] || SF.cached(n))) || null;
+const P = () => app.state.player;
+
+async function resolveCard(name) {
+  const known = getCard(name);
+  if (known) { app.state.cards[known.name] = known; return known; }
+  let card = null;
+  try { card = await SF.lookup(name); } catch { card = null; }
+  if (card) app.state.cards[card.name] = card;
+  return card;
+}
+
+/* ================= setup screens ================= */
+
+function paper(...kids) {
+  const s = $("setup");
+  s.replaceChildren(h("div", { class: "paper" }, ...kids));
+  s.hidden = false;
+  $("game").hidden = true;
+  window.scrollTo(0, 0);
+}
+
+function field(label, input, hint, wide) {
+  return h("label", { class: "field" + (wide ? " wide" : "") }, label, input, hint ? h("span", { class: "hint" }, hint) : null);
+}
+
+function viewConnect(message) {
+  const key = h("input", { type: "password", value: apiKey(), placeholder: "sk-ant-…", autocomplete: "off", spellcheck: "false" });
+  const remember = h("input", { type: "checkbox", checked: !!localStorage.getItem("tgs.key") });
+  const model = h("select", {}, MODELS.map((m) => h("option", { value: m.id, selected: m.id === settings.model }, m.label)));
+  const effort = h("select", {}, [["low", "Low: fastest, cheapest"], ["medium", "Medium (recommended)"], ["high", "High: most careful"]].map(([v, l]) => h("option", { value: v, selected: v === settings.effort }, l)));
+  const clientId = h("input", { value: settings.googleClientId, placeholder: "1234…apps.googleusercontent.com", spellcheck: "false" });
+  const gKey = h("input", { value: settings.googleApiKey, placeholder: "AIza… (optional)", spellcheck: "false" });
+  const radio = (v, title, text) => h("label", {}, h("input", { type: "radio", name: "storage", value: v, checked: settings.storage === v }), h("span", {}, h("b", {}, title), text));
+  const storage = h("div", { class: "choice" },
+    radio("drive", "Google Drive (recommended)", "Each campaign gets a folder with three Google Docs the GM reads and writes: Campaign log, World state and Characters."),
+    radio("local", "This browser only", "No Google account needed. Memory stays in this browser and is lost if you clear site data."));
+  const googleBox = h("div", { class: "fields" },
+    field("Google OAuth Client ID", clientId, h("span", {}, "One-time setup, about 5 minutes: ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#google-drive-setup", target: "_blank", rel: "noopener" }, "how to get one")), true),
+    field("Google API key (only to import existing docs)", gKey, h("span", {}, "Lets you pick docs you already have in Drive. ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#import-an-existing-campaign", target: "_blank", rel: "noopener" }, "How to get one")), true));
+  const syncGoogle = () => { googleBox.hidden = storage.querySelector("input:checked").value !== "drive"; };
+  storage.addEventListener("change", syncGoogle);
+  const err = h("div");
+  const go = h("button", { class: "btn primary", type: "button" }, "Continue");
+  go.addEventListener("click", async () => {
+    err.replaceChildren();
+    const k = key.value.trim();
+    if (!k) { err.append(h("div", { class: "callout bad" }, "Paste your Claude API key first.")); return; }
+    setKey(k, remember.checked);
+    settings.model = model.value;
+    settings.effort = effort.value;
+    settings.storage = storage.querySelector("input:checked").value;
+    settings.googleClientId = clientId.value.trim();
+    settings.googleApiKey = gKey.value.trim();
+    saveSettings();
+    if (settings.storage === "drive") {
+      if (!/\.apps\.googleusercontent\.com$/.test(settings.googleClientId)) {
+        err.append(h("div", { class: "callout bad" }, "That does not look like a Google OAuth Client ID (it ends in .apps.googleusercontent.com)."));
+        return;
+      }
+      app.store = new DriveStore(settings.googleClientId);
+      go.disabled = true; go.textContent = "Waiting for Google…";
+      try { await app.store.signIn(); } catch (e) {
+        go.disabled = false; go.textContent = "Continue";
+        err.append(h("div", { class: "callout bad" }, `Google sign-in did not finish: ${e.message}`));
+        return;
+      }
+    } else {
+      app.store = new LocalStore();
+    }
+    viewCampaigns();
+  });
+  syncGoogle();
+  paper(
+    h("h1", {}, "The Gathering System"),
+    h("p", { class: "lead" }, "A tabletop role-playing game played with Magic cards. Claude is your Game Master; your campaign's memory lives in Google Docs."),
+    message ? h("div", { class: "callout bad" }, message) : null,
+    h("h2", {}, "1. Your Game Master"),
+    h("div", { class: "fields" },
+      field("Claude API key", key, h("span", {}, "Create one at ", h("a", { href: "https://console.anthropic.com/settings/keys", target: "_blank", rel: "noopener" }, "console.anthropic.com"), ". Set a monthly spend limit there."), true),
+      field("Model", model),
+      field("Effort", effort)),
+    h("label", { class: "field" }, h("span", {}, remember, " Remember the key on this device")),
+    h("p", { class: "hint" }, "Your key stays in this browser and is sent only to api.anthropic.com. Without “remember”, it is forgotten when you close the tab."),
+    h("h2", {}, "2. Campaign memory"),
+    storage,
+    googleBox,
+    err,
+    h("div", { class: "btnrow" }, go),
+    h("p", { class: "legal" }, "Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Card images and data from Scryfall."),
+  );
+}
+
+async function viewCampaigns() {
+  const list = h("div", { class: "list" }, h("p", { class: "hint" }, "Loading campaigns…"));
+  paper(
+    h("h1", {}, "Your campaigns"),
+    h("p", { class: "hint" }, `Stored in: ${app.store.label}`),
+    list,
+    h("div", { class: "btnrow" },
+      h("button", { class: "btn primary", type: "button", onclick: () => viewNew() }, "New campaign"),
+      h("button", { class: "btn", type: "button", onclick: () => viewImport() }, "Import existing campaign"),
+      h("button", { class: "btn", type: "button", onclick: () => viewConnect() }, "Back")),
+  );
+  try {
+    const items = await app.store.listCampaigns();
+    list.replaceChildren(...(items.length ? items.map((c) => h("div", { class: "item" },
+      h("div", {}, h("b", {}, c.name), h("br"), h("small", {}, c.modified ? `Last played ${new Date(c.modified).toLocaleString()}` : "")),
+      h("button", { class: "btn primary", type: "button", onclick: (e) => { e.target.disabled = true; openCampaign(c.id).catch((err) => { e.target.disabled = false; alertBox(err); }); } }, "Open"))) : [h("p", { class: "hint" }, "No campaigns yet.")]));
+  } catch (e) {
+    if (e instanceof NeedsGoogleSignIn) return viewConnect("Your Google session expired. Sign in again.");
+    list.replaceChildren(h("div", { class: "callout bad" }, e.message));
+  }
+}
+
+function alertBox(e) {
+  const box = $("setup").querySelector(".paper");
+  box?.append(h("div", { class: "callout bad" }, String(e.message || e)));
+}
+
+function parseList(text) {
+  const out = [];
+  for (const raw of String(text).split("\n")) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    if (!line) continue;
+    const m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
+    const n = m ? Math.min(20, Number(m[1])) : 1;
+    for (let i = 0; i < n; i++) out.push((m ? m[2] : line).trim());
+  }
+  return out;
+}
+
+function viewNew(pre = SAMPLE, imported = null) {
+  const inp = (v, extra) => h("input", { value: v ?? "", ...extra });
+  const free = pre.critS && !(pre.critS === R.CLASSIC_CRITS.success && pre.critF === R.CLASSIC_CRITS.failure);
+  const f = {
+    campaign: inp(pre.campaign || "", { placeholder: "The Stolen Globe" }),
+    premise: h("textarea", { placeholder: "Where and how the story starts." }, pre.premise || ""),
+    name: inp(pre.name),
+    level: h("select", {}, [1, 2, 3, 4, 5, 6, 7, 8].map((l) => h("option", { value: l, selected: l === pre.level }, `Level ${l}`))),
+    cost: inp(pre.cost),
+    power: inp(pre.power, { type: "number", min: 0 }),
+    toughness: inp(pre.toughness, { type: "number", min: 1 }),
+    keywords: inp(pre.keywords, { placeholder: "Haste" }),
+    art: inp(pre.art, { placeholder: "A real card whose art shows your character" }),
+    grimoire: h("textarea", { rows: 14, spellcheck: "false" }, pre.grimoire || ""),
+    reserve: h("textarea", { rows: 5, spellcheck: "false" }, pre.reserve || ""),
+    mode: h("select", {}, h("option", { value: "classic", selected: !free }, "Classic: Sol Ring and Wastes"), h("option", { value: "free", selected: !!free }, "Free: name your own two cards")),
+    critS: inp(free ? pre.critS : "", { placeholder: "Critical Success card" }),
+    critF: inp(free ? pre.critF : "", { placeholder: "Critical Failure card" }),
+  };
+  const freeBox = h("div", { class: "fields", hidden: !free }, field("Critical Success card", f.critS), field("Critical Failure card", f.critF));
+  f.mode.addEventListener("change", () => { freeBox.hidden = f.mode.value !== "free"; });
+  const levelHint = h("span", { class: "hint" });
+  const syncLevel = () => {
+    const i = R.levelInfo(Number(f.level.value));
+    levelHint.textContent = `Level ${f.level.value}: mana cost adds up to ${f.level.value}, Power + Toughness = ${i.body}, up to ${i.keywords} keyword(s), Grimoire budget ${i.budget}, no card above CMC ${i.cap}.`;
+  };
+  f.level.addEventListener("change", syncLevel);
+  syncLevel();
+  const report = h("div");
+  const check = h("button", { class: "btn", type: "button" }, "Check character and Grimoire");
+  const start = h("button", { class: "btn primary", type: "button", disabled: true }, "Start the campaign");
+  let checked = null;
+  for (const el of Object.values(f)) el.addEventListener("input", () => { start.disabled = true; checked = null; });
+
+  check.addEventListener("click", async () => {
+    check.disabled = true; check.textContent = "Looking up cards on Scryfall…";
+    try { checked = await checkNew(f); } catch (e) { checked = { errors: [e.message] }; }
+    check.disabled = false; check.textContent = "Check character and Grimoire";
+    report.replaceChildren(checked.errors.length
+      ? h("div", { class: "callout bad" }, h("b", {}, "Fix these first:"), h("ul", {}, checked.errors.map((e) => h("li", {}, e))))
+      : h("div", { class: "callout good" }, `All good. Grimoire mana: ${checked.v.total} of ${checked.v.budget}; highest card CMC ${checked.v.max} (cap ${checked.v.cap}).`));
+    start.disabled = !!checked.errors.length || !f.campaign.value.trim();
+    if (!f.campaign.value.trim()) report.append(h("div", { class: "callout bad" }, "Give the campaign a name."));
+  });
+  start.addEventListener("click", async () => {
+    start.disabled = true; start.textContent = "Creating the campaign…";
+    try { await createCampaign(f, checked, imported, pre); } catch (e) {
+      start.disabled = false; start.textContent = "Start the campaign";
+      report.append(h("div", { class: "callout bad" }, e instanceof NeedsGoogleSignIn ? "Your Google session expired. Go back and sign in again." : e.message));
+    }
+  });
+
+  paper(
+    h("h1", {}, imported ? "Check your imported character" : "New campaign"),
+    imported ? h("div", { class: "callout" }, h("b", {}, "Claude filled this in from your files. Check every field before you start."),
+      pre.notes ? h("div", {}, `Claude's notes: ${pre.notes}`) : null,
+      h("div", {}, `Your files stay as they are; the GM only adds new entries to them: ${Object.values(imported).filter((x) => x?.text).map((x) => x.label).join(", ")}.`)) : null,
+    h("h2", {}, "The story"),
+    h("div", { class: "fields" }, field("Campaign name", f.campaign), field("Critical cards", f.mode),
+      field(imported ? "Story so far" : "Premise for the GM", f.premise, imported ? "A short summary for this table; the GM also reads your full campaign log." : "Plane, starting place, who your character is and why the story starts. Any language: the GM answers in yours.", true)),
+    freeBox,
+    h("h2", {}, "Your Living Card"),
+    levelHint,
+    h("div", { class: "fields" },
+      field("Character name", f.name), field("Level", f.level), field("Mana cost", f.cost, "Like {R}{G} or {1}{B}"),
+      field("Power", f.power), field("Toughness", f.toughness), field("Keywords", f.keywords, "Comma separated"),
+      field("Art card (optional)", f.art, "Any real card; only its picture is used", true)),
+    h("h2", {}, "Your Grimoire and Reserve"),
+    h("p", { class: "hint" }, "One card per line, exact English names. “2 Mountain” works for basic lands. The sample is a Level 2 Red-Green deck you can keep."),
+    h("div", { class: "fields" }, field("Grimoire (20 cards)", f.grimoire), field("Reserve (cards you own but did not bring)", f.reserve)),
+    report,
+    h("div", { class: "btnrow" }, check, start, h("button", { class: "btn", type: "button", onclick: () => viewCampaigns() }, "Back")),
+  );
+  if (imported) check.click();
+}
+
+/* ---------- import an existing campaign ---------- */
+
+function viewImport() {
+  const slots = {
+    characters: { label: "Character sheet", required: true },
+    campaign_log: { label: "Campaign log", required: true },
+    world_state: { label: "World notes", required: false },
+  };
+  const picked = {};
+  const canPick = app.store.kind === "drive" && !!settings.googleApiKey;
+  const err = h("div");
+  const rows = Object.entries(slots).map(([key, slot]) => {
+    const status = h("span", { class: "hint" }, slot.required ? "Required" : "Optional");
+    const paste = h("textarea", { hidden: true, rows: 6, placeholder: `Paste your ${slot.label.toLowerCase()} here` });
+    const set = (text, file, how) => {
+      picked[key] = { text, file, label: slot.label };
+      status.textContent = `${how} · ${text.length.toLocaleString()} characters`;
+    };
+    paste.addEventListener("input", () => set(paste.value, null, "Pasted"));
+    const upload = h("input", { type: "file", accept: ".txt,.md,text/plain,text/markdown", hidden: true });
+    upload.addEventListener("change", async () => { const file = upload.files[0]; if (file) set(await file.text(), null, `Uploaded ${file.name}`); });
+    const pick = canPick ? h("button", { class: "btn primary", type: "button", onclick: async () => {
+      err.replaceChildren();
+      try {
+        const file = await app.store.pickFile(settings.googleApiKey, `Choose your ${slot.label.toLowerCase()}`);
+        if (!file) return;
+        set(await app.store.readFile(file.id, file.mime), file, `“${file.name}” from Google Drive`);
+      } catch (e) { err.append(h("div", { class: "callout bad" }, e.message)); }
+    } }, "Pick from Google Drive") : null;
+    return h("div", { class: "item", style: { "flex-direction": "column", "align-items": "stretch" } },
+      h("div", { style: { display: "flex", "justify-content": "space-between", gap: "10px", "flex-wrap": "wrap", "align-items": "center" } },
+        h("div", {}, h("b", {}, slot.label), h("br"), status),
+        h("div", { class: "btnrow" }, pick,
+          h("button", { class: "btn", type: "button", onclick: () => upload.click() }, "Upload .txt or .md"),
+          h("button", { class: "btn", type: "button", onclick: () => { paste.hidden = !paste.hidden; } }, "Paste text"), upload)),
+      paste);
+  });
+  const read = h("button", { class: "btn primary", type: "button" }, "Read my files with Claude");
+  read.addEventListener("click", async () => {
+    err.replaceChildren();
+    if (!picked.characters?.text?.trim() || !picked.campaign_log?.text?.trim()) {
+      err.append(h("div", { class: "callout bad" }, "Add your character sheet and your campaign log first."));
+      return;
+    }
+    read.disabled = true; read.textContent = "Claude is reading your files…";
+    try {
+      const extract = new URLSearchParams(location.search).has("fake-gm") ? (await import("../test/fake-gm.js")).fakeExtract : extractCharacter;
+      const x = await extract({ apiKey: apiKey(), model: settings.model, characterText: picked.characters.text, logText: picked.campaign_log.text });
+      viewNew({
+        campaign: x.campaign_name, premise: x.story_so_far, name: x.name, level: x.level, cost: x.mana_cost, power: x.power, toughness: x.toughness,
+        keywords: x.keywords.join(", "), art: x.art_card, grimoire: x.grimoire.join("\n"), reserve: x.reserve.join("\n"),
+        critS: x.critical_success, critF: x.critical_failure, hp: x.hp, treasure: x.treasure, notes: x.notes,
+      }, picked);
+    } catch (e) {
+      read.disabled = false; read.textContent = "Read my files with Claude";
+      err.append(h("div", { class: "callout bad" }, describeApiError(e)));
+    }
+  });
+  paper(
+    h("h1", {}, "Import an existing campaign"),
+    h("p", { class: "lead" }, "Bring the character sheet and campaign log you already keep. Claude reads them to set up your character, and the GM picks the story up where your log ends."),
+    app.store.kind === "drive" && !canPick ? h("div", { class: "callout" }, "To pick files straight from Google Drive, go back and add a Google API key (see the guide). You can still upload or paste them. From Google Docs: File → Download → Plain text.") : null,
+    app.store.kind === "drive" && canPick ? h("p", { class: "hint" }, "Files you pick from Drive stay where they are. The GM adds new entries to them after each scene and never replaces what you wrote.") : null,
+    h("div", { class: "list" }, rows),
+    err,
+    h("div", { class: "btnrow" }, read, h("button", { class: "btn", type: "button", onclick: () => viewCampaigns() }, "Back")),
+    h("p", { class: "hint" }, "Reading the files is one Claude request, a few cents at most."),
+  );
+}
+
+async function checkNew(f) {
+  const ch = {
+    name: f.name.value, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value,
+    keywords: f.keywords.value.split(",").map((s) => s.trim()).filter(Boolean), art: f.art.value.trim(),
+  };
+  const errors = R.validateCharacter(ch);
+  const names = parseList(f.grimoire.value);
+  const reserve = parseList(f.reserve.value);
+  const free = f.mode.value === "free";
+  const critIn = free ? { success: f.critS.value.trim(), failure: f.critF.value.trim() } : R.CLASSIC_CRITS;
+  const { found, missing } = await SF.lookupMany([...names, ...reserve, ...(ch.art ? [ch.art] : []), critIn.success, critIn.failure].filter(Boolean));
+  if (missing.length) errors.push(`Scryfall does not know: ${missing.join(", ")}. Check the spelling.`);
+  const canon = (n) => found.get(n)?.name || n;
+  const grimoire = names.map(canon);
+  const crit = { success: canon(critIn.success), failure: canon(critIn.failure) };
+  const cards = {};
+  for (const c of found.values()) cards[c.name] = c;
+  const v = R.validateGrimoire(grimoire, (n) => cards[n] || null, ch.level, crit);
+  errors.push(...v.errors.filter((e) => !e.startsWith("Unknown card")));
+  if (ch.art && !found.get(ch.art)) errors.push(`Art card "${ch.art}" was not found.`);
+  return { errors, v, ch: { ...ch, art: ch.art ? canon(ch.art) : "" }, grimoire, reserve: reserve.map(canon), crit, cards };
+}
+
+function characterSheet(state) {
+  const p = state.player;
+  const all = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.exile, ...p.fatigueExile];
+  return `# ${p.name}
+
+Level ${p.level} Living Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Keywords: ${p.keywords.join(", ") || "none"}.
+
+Critical Success: ${p.crit.success}. Critical Failure: ${p.crit.failure}.
+
+Grimoire (${all.length}): ${all.join("; ")}.
+
+Reserve: ${p.reserve.join("; ") || "empty"}.
+
+## Story notes
+
+Written by the GM as the campaign goes on.`;
+}
+
+async function createCampaign(f, checked, imported, pre) {
+  const name = f.campaign.value.trim();
+  const player = R.newPlayer(checked.ch, checked.grimoire, checked.reserve, checked.crit);
+  R.startingHand(player);
+  if (imported) {
+    player.hp = Math.min(R.MAX_HP, Math.max(1, Number(pre.hp) || R.MAX_HP));
+    player.treasure = Math.max(0, Number(pre.treasure) || 0);
+  }
+  const state = {
+    version: 1,
+    campaign: { name, premise: f.premise.value.trim(), created: today() },
+    player,
+    cards: checked.cards,
+    location: null,
+    table: [],
+    nextId: 1,
+    combat: false,
+    turn: 0,
+    playerFirst: false,
+    actions: [],
+    log: [],
+    pending: [],
+    memoryQueue: [],
+    chat: { messages: [], held: [] },
+    protectedDocs: imported ? Object.keys(imported).filter((k) => imported[k]?.text) : [],
+  };
+  const docs = {
+    campaign_log: imported?.campaign_log?.text || `# ${name}\n\n## Premise\n\n${state.campaign.premise}`,
+    world_state: imported?.world_state?.text || "Nothing recorded yet.",
+    characters: imported?.characters?.text || characterSheet(state),
+  };
+  const existing = {};
+  for (const [k, v] of Object.entries(imported || {})) if (v?.file) existing[k] = v.file;
+  const { id } = await app.store.createCampaign(name, state, docs, existing);
+  await enterGame(id, state, docs, imported ? "imported" : "fresh");
+}
+
+async function openCampaign(id) {
+  const state = await app.store.loadState(id);
+  if (!state) throw new Error("This campaign has no saved state.");
+  const docs = {};
+  for (const k of Object.keys(DOCS)) {
+    try { docs[k] = await app.store.readDoc(id, k, state); } catch (e) {
+      if (e instanceof NeedsGoogleSignIn) throw e;
+      docs[k] = `(Could not read this document: ${e.message})`;
+    }
+  }
+  await enterGame(id, state, docs, "resume");
+}
+
+/* ================= game ================= */
+
+async function enterGame(id, state, docs, mode) {
+  app.id = id;
+  app.state = state;
+  state.pending ??= [];
+  state.memoryQueue ??= [];
+  state.chat ??= { messages: [], held: [] };
+  if (state.chat.messages.length > 160) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
+  app.rulebook ??= await (await fetch("rules/rulebook.md")).text();
+  app.gm = new GameMaster({
+    apiKey: apiKey(), model: settings.model, effort: settings.effort, system: buildSystem(app.rulebook),
+    messages: state.chat.messages, held: state.chat.held, handlers,
+  });
+  if (new URLSearchParams(location.search).has("fake-gm")) (await import("../test/fake-gm.js")).install(app.gm);
+  $("setup").hidden = true;
+  $("game").hidden = false;
+  $("campaignName").textContent = state.campaign.name;
+  $("gmModel").textContent = MODELS.find((m) => m.id === settings.model)?.label.split(" (")[0] || settings.model;
+  renderAll();
+  renderLog();
+  const memory = Object.entries(docs).map(([k, v]) => `<${k}>\n${v}\n</${k}>`).join("\n");
+  const prot = state.protectedDocs?.length ? `\n<protected_docs>${state.protectedDocs.join(", ")}</protected_docs>\nThe protected docs are the player's own files: only append to them with write_memory, never replace them.` : "";
+  const campaign = `<campaign name="${state.campaign.name.replace(/"/g, "'")}">\n${state.campaign.premise}\n</campaign>`;
+  const intro = {
+    fresh: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis is the first session. Set the opening scene on the table, narrate it, and offer actions.`,
+    imported: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis campaign was played before this table existed: the memory above is the player's own record of it. Read it closely, put the current scene on the table, recap where things stand in two or three sentences, and continue from where the log ends.`,
+    resume: `<memory>\n${memory}\n</memory>${prot}\nA new play session begins: the player reopened the campaign. Recap the situation in two or three sentences, make sure the table shows the current scene, and continue.`,
+  }[mode];
+  sys({ fresh: "Campaign created. The GM is setting the first scene…", imported: "Campaign imported. The GM is reading your files…", resume: "Session resumed. The GM is reading the campaign memory…" }[mode]);
+  send(intro, { silent: true });
+}
+
+function send(text, { silent = false } = {}) {
+  const s = app.state;
+  if (!silent) logPush({ who: "you", text });
+  const events = s.pending.splice(0);
+  const parts = [];
+  if (events.length) parts.push(`<player_actions>\n${events.map((e) => `- ${e}`).join("\n")}\n</player_actions>`);
+  parts.push(`<table_state>\n${JSON.stringify(tableState(app))}\n</table_state>`);
+  parts.push(silent ? text : `Player: ${text}`);
+  s.actions = [];
+  renderOptions();
+  renderQueued();
+  return runGm(() => app.gm.say(parts.join("\n\n")));
+}
+
+async function runGm(fn) {
+  try {
+    await fn();
+  } catch (e) {
+    dropBubble();
+    const row = h("div", { class: "say err" }, describeApiError(e), " ",
+      h("button", { class: "btn", type: "button", onclick: () => { row.remove(); runGm(() => app.gm.retry()); } }, "Retry"));
+    $("log").append(row);
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  saveSoon();
+}
+
+function event(text) {
+  app.state.pending.push(text);
+  renderQueued();
+  saveSoon();
+}
+
+/* ---------- GM handlers and tools ---------- */
+
+const handlers = {
+  onBusy(b) {
+    app.busy = b;
+    $("askBtn").disabled = b;
+    $("askInput").placeholder = !b ? "Say what your character does" : app.test ? "Resolve the test on the table first" : "The GM is speaking…";
+    renderOptions();
+    renderThinking();
+  },
+  onAssistantStart() { app.current = { el: null, text: "" }; renderThinking(); },
+  onText(delta) {
+    const c = app.current;
+    if (!c) return;
+    if (!c.el) { c.el = h("div", { class: "say gm-say" }); $("log").append(c.el); }
+    c.text += delta;
+    c.el.textContent = c.text;
+    renderThinking();
+    $("log").scrollTop = $("log").scrollHeight;
+  },
+  onAssistantDone() {
+    const c = app.current;
+    app.current = null;
+    if (c?.el) c.el.remove();
+    if (c && c.text.trim()) logPush({ who: "gm", text: c.text.trim() });
+    renderThinking();
+  },
+  onNotice(text) { sys(text); },
+  onSave() {
+    app.state.chat = { messages: app.gm.messages, held: app.gm.heldResults };
+    saveSoon();
+  },
+  onUsage(u) {
+    const [pin, pout, pcr] = PRICES[settings.model] || PRICES["claude-opus-5-5"];
+    app.cost += ((u.input_tokens || 0) * pin + (u.cache_creation_input_tokens || 0) * pin * 1.25 + (u.cache_read_input_tokens || 0) * pcr + (u.output_tokens || 0) * pout) / 1e6;
+    $("costChip").textContent = `≈ $${app.cost.toFixed(2)} this session`;
+  },
+  tools: {
+    async set_location({ card_name, caption }) {
+      const c = await resolveCard(card_name);
+      app.state.location = { name: c?.name || card_name, caption };
+      renderAll();
+      return c ? { shown: c.name } : { shown: card_name, note: "No card has that name, so it shows without art. Prefer a real card name." };
+    },
+    async place_card(i) {
+      const c = await resolveCard(i.card_name);
+      const [pp, tt] = (c?.pt || "").split("/").map((x) => parseInt(x, 10));
+      const id = `t${app.state.nextId++}`;
+      const t = {
+        id, name: c?.name || i.card_name, caption: i.caption, commander: !!i.commander,
+        power: i.power ?? (Number.isFinite(pp) ? pp : null), toughness: i.toughness ?? (Number.isFinite(tt) ? tt : null), dmg: 0, tapped: false,
+      };
+      app.state.table.push(t);
+      renderAll();
+      return { id, card: t.name, power: t.power, toughness: t.toughness, art: !!c?.image };
+    },
+    update_card(i) {
+      const s = app.state;
+      const idx = s.table.findIndex((t) => t.id === i.id);
+      if (idx < 0) throw new Error(`No card with id ${i.id}. On the table: ${s.table.map((t) => `${t.id} ${t.name}`).join(", ") || "nothing"}.`);
+      const t = s.table[idx];
+      if (i.remove) { s.table.splice(idx, 1); renderAll(); return { removed: t.id }; }
+      if (i.damage) t.dmg += i.damage;
+      if (i.heal) t.dmg = Math.max(0, t.dmg - i.heal);
+      if (typeof i.tapped === "boolean") t.tapped = i.tapped;
+      if (i.caption) t.caption = i.caption;
+      renderAll();
+      const out = t.toughness != null && t.dmg >= t.toughness;
+      return { id: t.id, damage: t.dmg, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing" };
+    },
+    call_test(i) {
+      return new Promise((resolve) => {
+        app.test = { spec: i, t: null, resolve };
+        renderAll();
+        $("tray").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    },
+    set_combat({ active, player_acts_first }) {
+      const s = app.state, p = P();
+      if (active) {
+        s.combat = true; s.turn = 0; s.playerFirst = !!player_acts_first;
+        R.startCombat(p);
+        sys(`Combat begins. ${s.playerFirst ? "You act first: you skip the draw on your first turn." : "The enemy acts first."} Press “Begin turn 1” when your turn comes.`);
+        renderAll();
+        return { combat: true };
+      }
+      const r = endCombatNow();
+      return { combat: false, ...r };
+    },
+    adjust_player(i) {
+      const p = P(), out = {};
+      if (i.damage) Object.assign(out, R.applyDamage(p, i.damage));
+      if (i.hp_loss) { p.hp = Math.max(0, p.hp - i.hp_loss); out.hpLost = (out.hpLost || 0) + i.hp_loss; }
+      if (i.heal) R.heal(p, i.heal);
+      if (i.treasure) p.treasure = Math.max(0, p.treasure + i.treasure);
+      const bits = [];
+      if (i.damage) bits.push(`${i.damage} damage`);
+      if (i.hp_loss) bits.push(`${i.hp_loss} HP lost`);
+      if (i.heal) bits.push(`${i.heal} healed`);
+      if (i.treasure) bits.push(`${i.treasure > 0 ? "+" : ""}${i.treasure} Treasure`);
+      sys(`${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.${out.knockedOut ? " You are knocked out!" : ""}${p.hp === 0 ? " Your HP reached 0." : ""}`);
+      renderMat();
+      return { hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, treasure: p.treasure, ...out };
+    },
+    async give_card({ card_name, reason }) {
+      const c = await resolveCard(card_name);
+      if (!c) throw new Error(`Scryfall has no card named "${card_name}".`);
+      P().reserve.push(c.name);
+      sys(`New card in your Reserve: ${c.name}${reason ? ` (${reason})` : ""}. Move it into your Grimoire at a rest.`);
+      renderMat();
+      return { added: c.name, to: "Reserve" };
+    },
+    async write_memory({ doc, mode, title, text }) {
+      if (mode === "replace" && app.state.protectedDocs?.includes(doc)) {
+        throw new Error(`${DOCS[doc]} is the player's own file. Use mode "append" to add to it; it cannot be replaced.`);
+      }
+      const heading = mode === "append" ? `${today()}${title ? ` · ${title}` : ""}` : "";
+      try {
+        await app.store.writeDoc(app.id, doc, mode, text, heading, app.state);
+        sys(`Saved to ${DOCS[doc]}.`);
+        return { saved: true };
+      } catch (e) {
+        app.state.memoryQueue.push({ doc, mode, text, heading });
+        setSave("auth", e instanceof NeedsGoogleSignIn ? "Reconnect Google" : "Memory not saved");
+        sys(`Could not write to ${DOCS[doc]} yet (${e.message}). It will be written when the connection is back.`);
+        return { saved: false, queued: true };
+      }
+    },
+    offer_actions({ actions }) {
+      app.state.actions = actions.slice(0, 4);
+      renderOptions();
+      return "shown";
+    },
+  },
+};
+
+function endCombatNow() {
+  const s = app.state, p = P();
+  s.combat = false; s.turn = 0;
+  const r = R.endCombat(p, getCard);
+  for (const t of s.table) t.tapped = false;
+  sys(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
+  renderAll();
+  return { cards_returned_from_hand: r.returned };
+}
+
+/* ---------- log ---------- */
+
+function logPush(entry) {
+  app.state.log.push(entry);
+  if (app.state.log.length > 300) app.state.log.splice(0, app.state.log.length - 300);
+  $("log").append(logRow(entry));
+  $("log").scrollTop = $("log").scrollHeight;
+  saveSoon();
+}
+function sys(text) { if (app.state) logPush({ who: "sys", text }); }
+
+function withCardRefs(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[([^\]\n]{2,80})\]/g)) {
+    out.push(text.slice(last, m.index));
+    const name = m[1];
+    out.push(h("button", { class: "cardref", type: "button", onclick: async () => { const c = await resolveCard(name); if (c) inspect(c.name, "view"); } }, name));
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+function logRow(e) {
+  if (e.who === "gm") return h("div", { class: "say gm-say" }, withCardRefs(e.text));
+  return h("div", { class: `say ${e.who}` }, e.text);
+}
+function renderLog() { $("log").replaceChildren(...app.state.log.map(logRow)); $("log").scrollTop = $("log").scrollHeight; }
+function dropBubble() { if (app.current?.el) app.current.el.remove(); app.current = null; renderThinking(); }
+function renderThinking() {
+  let t = $("log").querySelector(".thinking");
+  const show = app.busy && !app.test && !(app.current && app.current.el);
+  if (show && !t) { t = h("div", { class: "thinking" }, "The GM is thinking…"); $("log").append(t); $("log").scrollTop = $("log").scrollHeight; }
+  if (!show && t) t.remove();
+}
+function renderQueued() {
+  const n = app.state.pending.length;
+  $("queued").textContent = n ? `${n} table action(s) will be sent with your next message.` : "";
+}
+
+/* ---------- options ---------- */
+
+function renderOptions() {
+  const box = $("options");
+  const acts = app.state?.actions || [];
+  box.replaceChildren();
+  box.hidden = app.busy || !acts.length;
+  for (const a of acts) {
+    const tag = a.test_color ? h("span", { class: `tag ${a.test_color}`, style: { "--tc": `var(--m${a.test_color})` } }, `${R.COLOR_NAMES[a.test_color]}${a.test_dc ? ` · DC ${a.test_dc}` : ""}`) : null;
+    box.append(h("button", { class: "opt", type: "button", onclick: () => send(a.label) }, h("span", {}, a.label), tag));
+  }
+}
+
+$("ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("askInput").value.trim();
+  if (!v || app.busy) return;
+  $("askInput").value = "";
+  send(v);
+});
+$("askInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); }
+});
+
+/* ---------- cards ---------- */
+
+function frameClass(c) {
+  if (!c) return "f-C";
+  if (c.land) return "f-L";
+  if (c.colors.length > 1) return "f-M";
+  if (!c.colors.length) return "f-C";
+  return "f-" + c.colors[0];
+}
+function costPips(cost) {
+  return [...String(cost || "").matchAll(/\{([^}]+)\}/g)].map((m) => {
+    const s = m[1];
+    const k = s.length === 1 && "WUBRG".includes(s) ? ` pip-${s}` : "";
+    return h("span", { class: "pip" + k }, s.includes("/") ? "½" : s);
+  });
+}
+function cardEl(name, { onclick, label, living } = {}) {
+  const c = getCard(name);
+  const frame = living ? frameClass({ colors: living.colors, land: false }) : frameClass(c);
+  const el = h(onclick ? "button" : "div", { class: `card ${frame}${living ? " living" : ""}`, type: onclick ? "button" : null, "aria-label": label || name, onclick },
+    h("span", { class: "frame" },
+      h("span", { class: "c-top" }, h("span", {}, living ? living.name : name), h("span", { class: "c-cost" }, costPips(living ? living.cost : c?.cost))),
+      h("span", { class: "c-art" }, living ? living.keywords.join(", ") : ""),
+      h("span", { class: "c-type" }, living ? `Living Card · Level ${living.level}` : c?.type || "Unknown card")),
+    living ? h("span", { class: "c-pt" }, `${living.power}/${living.toughness}`) : c?.pt ? h("span", { class: "c-pt" }, c.pt) : null);
+  const src = living ? getCard(living.art)?.image : c?.image;
+  if (src) {
+    const img = h("img", { alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    img.addEventListener("load", () => el.classList.add("has-art"));
+    img.src = src;
+    el.append(img);
+  }
+  return el;
+}
+function wrap(el, cap) { return h("div", { class: "cardwrap" }, el, cap ? h("div", { class: "cap" }, cap) : null); }
+
+/* ---------- story table ---------- */
+
+function renderCast() {
+  const s = app.state;
+  const place = h("div", { class: "group" }, h("div", { class: "zone-label" }, "Where you are"),
+    h("div", { class: "row" }, s.location ? wrap(cardEl(s.location.name, { onclick: () => inspect(s.location.name, "view") }), s.location.caption) : h("div", { class: "empty-slot" }, "The GM sets the scene")));
+  const row = h("div", { class: "row" });
+  for (const t of s.table) {
+    const el = cardEl(t.name, { onclick: () => inspectTable(t.id) });
+    if (t.tapped) el.classList.add("tapped");
+    if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
+    if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
+    if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${t.power}/${t.toughness}`));
+    const out = t.toughness != null && t.dmg >= t.toughness;
+    if (out) el.classList.add("down");
+    row.append(wrap(el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : "")));
+  }
+  if (!s.table.length) row.append(h("div", { class: "empty-slot" }, "Nobody here yet"));
+  $("cast").replaceChildren(place, h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it")), row));
+  $("where").textContent = s.location ? `${s.location.name}` : "";
+}
+
+/* ---------- destiny test tray ---------- */
+
+function renderTray() {
+  const tray = $("tray");
+  const T = app.test;
+  if (!T) {
+    tray.className = "tray idle";
+    tray.replaceChildren(h("div", { class: "zone-label" }, "Destiny test"), h("div", {}, "When the GM calls for a test, you reveal cards from your Grimoire here."));
+    return;
+  }
+  const { spec } = T;
+  const p = P();
+  tray.className = "tray live";
+  tray.style.setProperty("--tc", `var(--m${spec.color})`);
+  const modeTxt = spec.mode === "normal" ? "" : spec.mode === "advantage" ? " · Advantage" : " · Disadvantage";
+  const title = h("h2", {}, `Destiny test: ${spec.reason}`, h("span", { class: `tag ${spec.color}` }, `${R.COLOR_NAMES[spec.color]} · DC ${spec.dc}${modeTxt}`));
+  if (!T.t) {
+    tray.replaceChildren(title,
+      h("div", { class: "note" }, `Reveal ${spec.mode === "normal" ? 2 : 3} cards from the top of your Grimoire (${p.grimoire.length} left). Result = CMC + CMC + the color bonus of the card you narrate.`),
+      h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: () => { T.t = R.beginTest(p, spec, getCard); renderAll(); } }, `Reveal ${spec.mode === "normal" ? 2 : 3} cards`)));
+    return;
+  }
+  const t = T.t;
+  const box = h("div", { class: "reveal" });
+  const ord = ["1st card", "2nd card", "3rd card"];
+  if (t.stage === "return") {
+    t.revealed.forEach((n, i) => box.append(h("div", { class: "pick" }, h("div", { class: "ord" }, ord[i]),
+      n ? cardEl(n, { onclick: () => inspect(n, "view") }) : h("div", { class: "empty-slot" }, "No card: 0"),
+      h("button", { class: "sel", type: "button", onclick: () => { R.returnCard(p, t, i); renderAll(); } }, "Return this one"))));
+    tray.replaceChildren(title, h("div", { class: "note" }, "Advantage: choose one card to send back to the Grimoire. The test continues with the other two."), box);
+    return;
+  }
+  const finalIdx = t.revealed.map((_, i) => i).filter((i) => i !== t.returned);
+  t.revealed.forEach((n, i) => {
+    const fi = finalIdx.indexOf(i);
+    const gone = fi < 0;
+    const used = !gone && fi === t.used;
+    const pick = h("div", { class: `pick${used ? " used" : ""}${gone ? " gone" : ""}` }, h("div", { class: "ord" }, gone ? `${ord[i]} · returned` : ord[i]));
+    pick.append(n ? cardEl(n, { onclick: () => inspect(n, "view") }) : h("div", { class: "empty-slot" }, "Empty Grimoire: counts 0"));
+    if (!gone && n && !t.locked) {
+      const c = getCard(n);
+      pick.append(h("button", { class: "sel", type: "button", onclick: () => { t.used = fi; renderTray(); } },
+        `${used ? "Narrating" : "Narrate this"} · CMC ${R.cardValue(c)}, bonus +${R.affinity(c.colors, spec.color)}`));
+    }
+    box.append(pick);
+  });
+  const r = R.evaluateTest(p, t, getCard);
+  const crit = r.outcome.startsWith("critical");
+  const verdict = { success: r.margin === 0 ? "Success, exactly" : "Success", failure: `Failure by ${-r.margin}`, critical_success: "Critical Success", critical_failure: "Critical Failure" }[r.outcome];
+  const ok = r.outcome.endsWith("success");
+  const math = h("div", { class: "math" },
+    crit ? h("div", { class: "sum" }, r.used) : h("div", { class: "sum" }, `${r.values.join(" + ")} + ${r.bonus}${t.effort ? " + 1" : ""} = ${r.total} `, h("small", {}, `against DC ${spec.dc}`)),
+    h("div", { class: `verdict ${ok ? "ok" : "no"}` }, verdict),
+    t.locked ? h("div", { class: "note" }, "First-card lock: your first card was a critical card, so the test ends at once.") : null,
+    t.exhaustion ? h("div", { class: "note" }, `Exhaustion: your Grimoire ran out. You lost ${t.exhaustion} HP.`) : null,
+    h("div", { class: "btnrow" },
+      h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); } }, "Effort: spend the other card for +1"),
+      h("button", { class: "btn primary", type: "button", onclick: confirmTest }, "Confirm")),
+    h("div", { class: "note" }, "The card you narrate goes to your Graveyard. The other returns to the Grimoire, which is then shuffled."));
+  box.append(math);
+  tray.replaceChildren(title, box);
+}
+
+function confirmTest() {
+  const T = app.test;
+  const p = P();
+  const summary = R.finishTest(p, T.t, getCard);
+  const used = getCard(summary.used_card);
+  if (used) summary.used_card_details = { type: used.type, colors: used.colors, text: used.text.slice(0, 300) };
+  const words = { success: "Success", failure: "Failure", critical_success: "Critical Success", critical_failure: "Critical Failure" }[summary.outcome];
+  sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}` : ""}. You narrated ${summary.used_card}.`);
+  app.test = null;
+  renderAll();
+  T.resolve(summary);
+  saveSoon();
+}
+
+/* ---------- playmat ---------- */
+
+function stepper(label, value, dec, inc) {
+  return h("div", { class: "line" }, h("span", {}, label),
+    h("span", { style: { display: "flex", "align-items": "center", gap: "4px" } },
+      h("button", { class: "step", type: "button", "aria-label": `${label} down`, onclick: dec }, "−"),
+      h("span", { class: "num" }, value),
+      h("button", { class: "step", type: "button", "aria-label": `${label} up`, onclick: inc }, "+")));
+}
+function zone(title, sub, grow) {
+  const cards = h("div", { class: "cards" });
+  return [h("div", { class: `zone${grow ? " grow" : ""}` }, h("div", { class: "zone-label" }, title, sub ? h("small", {}, sub) : null), cards), cards];
+}
+function renderMat() {
+  const p = P(), s = app.state;
+  const zones = [];
+  // command zone
+  let [z, c] = zone("Command zone", "your Living Card");
+  const hero = cardEl(p.art || "", { living: p, onclick: () => { p.tapped = !p.tapped; event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card."); renderMat(); } });
+  if (p.tapped) hero.classList.add("tapped");
+  if (p.down) hero.classList.add("down");
+  const pool = h("div", { class: "pool" },
+    p.innate.map((m, i) => h("button", { type: "button", class: p.spent[i] ? "spent" : "", title: "Innate mana: click to spend or restore", onclick: () => { p.spent[i] = !p.spent[i]; renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))),
+    p.bank.map((m, i) => h("button", { type: "button", title: "Banked mana: click to spend", onclick: () => { p.bank.splice(i, 1); renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))));
+  const track = h("div", { class: "track" },
+    stepper("Hit Points", `${p.hp}/20`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { R.heal(p, 1); renderMat(); saveSoon(); }),
+    stepper("Toughness damage", `${p.dmg}/${p.toughness}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { R.applyDamage(p, 1); renderMat(); saveSoon(); }),
+    stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
+    h("div", { class: "line" }, h("span", {}, "Mana"), pool),
+    p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
+  c.className = "hero";
+  c.append(hero, track);
+  zones.push(z);
+  // battlefield
+  [z, c] = zone("Battlefield", "permanents you control", true);
+  if (!p.battlefield.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
+  p.battlefield.forEach((n, i) => c.append(cardEl(n, { onclick: () => inspect(n, "battlefield", i) })));
+  zones.push(z);
+  // hand
+  [z, c] = zone("Hand", `${p.hand.length} cards`);
+  if (!p.hand.length) c.append(h("div", { class: "empty-slot" }, "Empty until a rest"));
+  p.hand.forEach((n, i) => c.append(cardEl(n, { onclick: () => inspect(n, "hand", i) })));
+  zones.push(z);
+  // piles
+  [z, c] = zone("Grimoire", `${p.grimoire.length} cards`);
+  c.append(h("div", { class: "card deckback", title: "Your Grimoire, face down" }, h("span", {}, p.grimoire.length)));
+  zones.push(z);
+  [z, c] = zone("Graveyard", `${p.graveyard.length}`);
+  c.append(p.graveyard.length ? cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard) }) : h("div", { class: "empty-slot" }, "Empty"));
+  zones.push(z);
+  const exiled = [...p.exile, ...p.fatigueExile];
+  [z, c] = zone("Reserve", `${p.reserve.length}`);
+  c.append(h("button", { class: "card deckback", type: "button", title: "Cards you own outside the Grimoire", onclick: () => pile("Reserve", p.reserve) }, h("span", {}, p.reserve.length)));
+  zones.push(z);
+  if (exiled.length) {
+    [z, c] = zone("Exile", `${exiled.length}`);
+    c.append(h("button", { class: "card deckback", type: "button", onclick: () => pile("Exile (back at a Long Rest)", exiled) }, h("span", {}, exiled.length)));
+    zones.push(z);
+  }
+  $("zones").replaceChildren(...zones);
+
+  $("btnTurn").hidden = !s.combat;
+  $("btnTurn").textContent = s.turn === 0 ? "Begin turn 1" : "Next turn";
+  $("btnRecharge").hidden = s.combat;
+  for (const id of ["btnShort", "btnLong", "btnBreath", "btnDeck"]) $(id).disabled = s.combat;
+  $("matNote").textContent = s.combat ? `Combat · turn ${s.turn} · about ${s.turn * 15} minutes in` : "Exploration: your hand stays fixed until a rest.";
+  const chip = $("modeChip");
+  chip.textContent = s.combat ? `Combat · turn ${s.turn}` : "Exploration";
+  chip.className = "chip mode" + (s.combat ? " combat" : "");
+}
+
+$("btnTurn").addEventListener("click", () => {
+  const s = app.state, p = P();
+  s.turn++;
+  const r = R.combatTurn(p, { skipDraw: s.turn === 1 && s.playerFirst, bank: s.turn > 1 });
+  const drew = r.skipped ? "skip the draw on your first turn" : r.card ? `draw ${r.card}` : "cannot draw: 2 HP lost to exhaustion";
+  event(`Started my combat turn ${s.turn} (${drew.replace("your", "my")}).`);
+  sys(`Turn ${s.turn}: you untap, your innate mana is ready${s.turn > 1 ? ", unspent mana is banked" : ""}, and you ${drew}.`);
+  renderMat();
+});
+$("btnRecharge").addEventListener("click", () => { P().spent = P().innate.map(() => false); event("Spent 15 minutes recharging my innate mana."); renderMat(); });
+$("btnShort").addEventListener("click", () => {
+  const r = R.shortRest(P());
+  event(`Took a Short Rest (recovered ${r.healed} HP; Graveyard shuffled back).`);
+  sys(`Short Rest: your Graveyard returns to the Grimoire and you recover ${r.healed} HP. Your hand stays.`);
+  renderMat();
+});
+$("btnLong").addEventListener("click", () => {
+  R.longRest(P());
+  event("Took a Long Rest (20 HP, full Grimoire, new hand of 3).");
+  sys("Long Rest: back to 20 HP, everything returns to the Grimoire, and you draw a new hand of 3.");
+  renderMat();
+});
+$("btnBreath").addEventListener("click", () => {
+  const r = R.forcedBreath(P());
+  event(`Took a Forced Breath (lost 6 HP; ${r.exiled.length} cards exiled by fatigue).`);
+  sys(`Forced Breath: you lose 6 HP, your hand and Graveyard return to the Grimoire, and ${r.exiled.length} random cards are exiled until a Long Rest. You have no cards in hand.`);
+  renderMat();
+});
+$("btnDeck").addEventListener("click", editGrimoire);
+$("btnChar").addEventListener("click", editCharacter);
+$("modeChip").addEventListener("click", () => {
+  if (app.state.combat) { endCombatNow(); event("Ended combat by hand."); }
+  else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); event("Started combat by hand."); renderAll(); }
+});
+
+/* ---------- dialogs ---------- */
+
+const veil = $("veil"), sheet = $("sheet");
+function openSheet(...kids) { sheet.replaceChildren(...kids); veil.hidden = false; sheet.querySelector("button, input, select, textarea, a")?.focus(); }
+function closeSheet() { veil.hidden = true; sheet.replaceChildren(); }
+veil.addEventListener("click", (e) => { if (e.target === veil) closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !veil.hidden) closeSheet(); });
+function act(label, fn, cls = "btn") { return h("button", { class: cls, type: "button", onclick: () => { fn(); closeSheet(); renderAll(); saveSoon(); } }, label); }
+
+function cardInfo(name) {
+  const c = getCard(name);
+  return [
+    h("h3", {}, name),
+    h("div", {}, `${c?.type || ""}${c?.pt ? ` · ${c.pt}` : ""}`, c?.cost ? h("span", {}, " · ", costPips(c.cost)) : null),
+    c?.text ? h("div", { class: "oracle" }, c.text) : null,
+    name === P().crit.success ? h("div", { class: "note" }, "Your Critical Success card.") : null,
+    name === P().crit.failure ? h("div", { class: "note" }, "Your Critical Failure card.") : null,
+    c ? h("div", { class: "note" }, `In a test this card is worth ${R.cardValue(c)}. If you narrate it, it adds:`) : null,
+    c ? h("div", { class: "aff" }, R.COLORS.map((k) => h("span", { class: `tag ${k}`, style: { "--tc": `var(--m${k})` } }, `${R.COLOR_NAMES[k]} +${R.affinity(c.colors, k)}`))) : null,
+    c?.url ? h("a", { href: c.url, target: "_blank", rel: "noopener noreferrer", class: "note" }, "Open on Scryfall") : null,
+  ];
+}
+
+function inspect(name, where, idx) {
+  const p = P();
+  const c = getCard(name);
+  const row = h("div", { class: "btnrow" });
+  if (where === "hand") {
+    const permanent = /Creature|Artifact|Enchantment|Planeswalker|Battle/.test(c?.type || "");
+    if (c?.land) row.append(act("Play this land", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Played the land [${name}] (Global Landfall triggers for everyone).`); }, "btn primary"));
+    else if (permanent) row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield.`); }, "btn primary"));
+    else row.append(act("Cast (then Graveyard)", () => { p.hand.splice(idx, 1); p.graveyard.push(name); event(`Cast [${name}] (${c?.cost || "no cost"}).`); }, "btn primary"));
+    row.append(act("Discard", () => { p.hand.splice(idx, 1); p.graveyard.push(name); event(`Discarded [${name}].`); }));
+  }
+  if (where === "battlefield") {
+    row.append(act("Send to Graveyard", () => { p.battlefield.splice(idx, 1); p.graveyard.push(name); event(`[${name}] left the battlefield for my Graveyard.`); }));
+    row.append(act("Return to hand", () => { p.battlefield.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] to my hand.`); }));
+  }
+  row.append(act("Close", () => {}));
+  openSheet(h("div", { class: "big" }, cardEl(name)), h("div", { class: "info" }, cardInfo(name), row));
+}
+
+function inspectTable(id) {
+  const t = app.state.table.find((x) => x.id === id);
+  if (!t) return;
+  const row = h("div", { class: "btnrow" },
+    act("Mark 1 damage", () => { t.dmg++; event(`Marked 1 damage on ${t.name} (${t.id}).`); }),
+    act("Remove 1 damage", () => { t.dmg = Math.max(0, t.dmg - 1); event(`Removed 1 damage from ${t.name} (${t.id}).`); }),
+    act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; }),
+    act("Close", () => {}));
+  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM tracks enemies; change them by hand only to fix a mistake."), row));
+}
+
+function pile(title, names) {
+  openSheet(h("div", { class: "info" }, h("h3", {}, `${title} · ${names.length}`),
+    h("div", { class: "pile" }, names.length ? names.map((n) => h("div", { class: "rowline" }, h("span", {}, n), h("span", { class: "note" }, `CMC ${R.cardValue(getCard(n))}`))) : h("div", { class: "note" }, "Empty.")),
+    h("div", { class: "btnrow" }, act("Close", () => {}))));
+}
+
+function editGrimoire() {
+  const p = P();
+  const render = () => {
+    const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.exile, ...p.fatigueExile];
+    const v = R.validateGrimoire(deck, getCard, p.level, p.crit);
+    const moveOut = (i) => { const [n] = p.grimoire.splice(i, 1); p.reserve.push(n); event(`Moved [${n}] from my Grimoire to my Reserve.`); render(); };
+    const moveIn = (i) => { const [n] = p.reserve.splice(i, 1); p.grimoire.push(n); R.shuffle(p.grimoire); event(`Moved [${n}] from my Reserve into my Grimoire.`); render(); };
+    openSheet(h("div", { class: "info" },
+      h("h3", {}, "Edit Grimoire"),
+      h("div", { class: "note" }, "Swap cards at a rest. Cards in your hand, Graveyard or on the battlefield count toward the 20 but cannot be moved now."),
+      h("div", { class: v.errors.length ? "callout bad" : "callout good", style: { color: "var(--ink)" } }, `${deck.length} cards · mana ${v.total} of ${v.budget} · highest CMC ${v.max} (cap ${v.cap})`, v.errors.length ? h("ul", {}, v.errors.map((e) => h("li", {}, e))) : null),
+      h("div", { class: "cols" },
+        h("div", {}, h("div", { class: "zone-label" }, "In the Grimoire"), h("div", { class: "pile" }, p.grimoire.map((n, i) => h("div", { class: "rowline" }, h("span", {}, `${n} · ${R.cardValue(getCard(n))}`), h("button", { class: "btn", type: "button", onclick: () => moveOut(i) }, "To Reserve"))))),
+        h("div", {}, h("div", { class: "zone-label" }, "In the Reserve"), h("div", { class: "pile" }, p.reserve.map((n, i) => h("div", { class: "rowline" }, h("span", {}, `${n} · ${R.cardValue(getCard(n))}`), h("button", { class: "btn", type: "button", onclick: () => moveIn(i) }, "To Grimoire")))))),
+      h("div", { class: "btnrow" }, act("Done", () => {}, "btn primary"))));
+  };
+  render();
+}
+
+function editCharacter() {
+  const p = P();
+  const f = {
+    level: h("select", {}, [1, 2, 3, 4, 5, 6, 7, 8].map((l) => h("option", { value: l, selected: l === p.level }, `Level ${l}`))),
+    cost: h("input", { value: p.cost }),
+    power: h("input", { type: "number", value: p.power }),
+    toughness: h("input", { type: "number", value: p.toughness }),
+    keywords: h("input", { value: p.keywords.join(", ") }),
+    art: h("input", { value: p.art }),
+  };
+  const err = h("div");
+  const save = h("button", { class: "btn primary", type: "button" }, "Save");
+  save.addEventListener("click", async () => {
+    const ch = { name: p.name, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value, keywords: f.keywords.value.split(",").map((s) => s.trim()).filter(Boolean) };
+    const errors = R.validateCharacter(ch);
+    let art = f.art.value.trim();
+    if (art) { const c = await resolveCard(art); if (!c) errors.push(`No card named "${art}".`); else art = c.name; }
+    if (errors.length) { err.replaceChildren(h("ul", {}, errors.map((e) => h("li", {}, e)))); return; }
+    const cost = R.parseCost(ch.cost);
+    const changed = ch.level !== p.level;
+    Object.assign(p, { level: ch.level, cost: ch.cost, colors: cost.colors, innate: cost.innate, spent: cost.innate.map(() => false), power: Number(ch.power), toughness: Number(ch.toughness), keywords: ch.keywords, art });
+    event(changed ? `Leveled up: now Level ${p.level}, cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.` : `Updated my Living Card: cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.`);
+    closeSheet(); renderAll(); saveSoon();
+  });
+  const lab = (t, el) => h("label", { class: "field" }, t, el);
+  openSheet(h("div", { class: "info" }, h("h3", {}, p.name),
+    h("div", { class: "note" }, "Change these when the GM gives you a level, or to fix a mistake."),
+    lab("Level", f.level), lab("Mana cost", f.cost), lab("Power", f.power), lab("Toughness", f.toughness), lab("Keywords (comma separated)", f.keywords), lab("Art card", f.art),
+    err, h("div", { class: "btnrow" }, save, act("Cancel", () => {}))));
+}
+
+$("memChip").addEventListener("click", async () => {
+  const links = app.state.drive?.docLinks;
+  const body = h("div", { class: "info" }, h("h3", {}, "Campaign memory"),
+    h("div", { class: "note" }, links ? "The GM read these Google Docs when the session started and writes to them at the end of each scene. You can edit them by hand; changes reach the GM next session." : "Stored in this browser. The GM read them when the session started."));
+  for (const [k, title] of Object.entries(DOCS)) {
+    if (links?.[k]) body.append(h("a", { class: "btn", href: links[k], target: "_blank", rel: "noopener noreferrer" }, `Open “${title}” in Google Docs`));
+    else {
+      let text = "";
+      try { text = await app.store.readDoc(app.id, k, app.state); } catch (e) { text = e.message; }
+      body.append(h("div", { class: "zone-label" }, title), h("div", { class: "oracle" }, text || "(empty)"));
+    }
+  }
+  if (links?.folder) body.append(h("a", { class: "note", href: links.folder, target: "_blank", rel: "noopener noreferrer" }, "Open the campaign folder in Google Drive"));
+  body.append(h("div", { class: "btnrow" }, act("Close", () => {})));
+  openSheet(body);
+});
+
+$("settingsChip").addEventListener("click", () => {
+  const model = h("select", {}, MODELS.map((m) => h("option", { value: m.id, selected: m.id === settings.model }, m.label)));
+  const effort = h("select", {}, ["low", "medium", "high"].map((v) => h("option", { value: v, selected: v === settings.effort }, v)));
+  const key = h("input", { type: "password", value: apiKey(), autocomplete: "off" });
+  const remember = h("input", { type: "checkbox", checked: !!localStorage.getItem("tgs.key") });
+  const save = h("button", { class: "btn primary", type: "button", onclick: () => {
+    setKey(key.value.trim(), remember.checked);
+    settings.model = model.value; settings.effort = effort.value; saveSettings();
+    const gm = app.gm;
+    app.gm = new GameMaster({ apiKey: apiKey(), model: settings.model, effort: settings.effort, system: gm.system, messages: gm.messages, held: gm.heldResults, handlers });
+    $("gmModel").textContent = MODELS.find((m) => m.id === settings.model)?.label.split(" (")[0];
+    closeSheet();
+  } }, "Save");
+  const leave = h("button", { class: "btn danger", type: "button", disabled: app.busy, onclick: async () => { await saveNow(); closeSheet(); app.state = null; viewCampaigns(); } }, "Leave campaign");
+  const lab = (t, el) => h("label", { class: "field" }, t, el);
+  openSheet(h("div", { class: "info" }, h("h3", {}, "Settings"),
+    lab("Claude API key", key), h("label", { class: "field" }, h("span", {}, remember, " Remember on this device")),
+    lab("Model", model), lab("Effort", effort),
+    h("div", { class: "btnrow" }, save, leave, act("Cancel", () => {}))));
+});
+
+/* ---------- saving ---------- */
+
+let saveTimer = null, saving = false;
+function setSave(kind, text) {
+  const chip = $("saveChip");
+  const dot = { saved: "on", pending: "busy", auth: "off", error: "off" }[kind];
+  chip.className = "chip" + (kind === "auth" || kind === "error" ? " warn" : "");
+  chip.replaceChildren(h("span", { class: `dot ${dot}` }), text || { saved: `Saved · ${app.store?.label}`, pending: "Saving…", auth: "Reconnect Google", error: "Not saved" }[kind]);
+  chip.onclick = kind === "auth" ? async () => { try { await app.store.signIn(); await saveNow(); } catch (e) { setSave("auth", `Reconnect Google (${e.message})`); } } : null;
+  chip.style.cursor = kind === "auth" ? "pointer" : "";
+}
+function saveSoon() { if (!app.state) return; clearTimeout(saveTimer); setSave("pending"); saveTimer = setTimeout(saveNow, 1500); }
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!app.state || saving) { if (saving) saveTimer = setTimeout(saveNow, 800); return; }
+  saving = true;
+  try {
+    await app.store.saveState(app.id, app.state);
+    while (app.state.memoryQueue.length) {
+      const m = app.state.memoryQueue[0];
+      await app.store.writeDoc(app.id, m.doc, m.mode, m.text, m.heading, app.state);
+      app.state.memoryQueue.shift();
+    }
+    setSave("saved");
+  } catch (e) {
+    setSave(e instanceof NeedsGoogleSignIn ? "auth" : "error", e instanceof NeedsGoogleSignIn ? "Reconnect Google" : `Not saved: ${e.message}`);
+  } finally {
+    saving = false;
+  }
+}
+window.addEventListener("beforeunload", () => { if (app.state && app.store?.kind === "local") app.store.saveState(app.id, app.state); });
+
+function renderAll() { if (!app.state) return; renderCast(); renderTray(); renderMat(); renderOptions(); renderQueued(); renderThinking(); }
+
+/* ---------- start ---------- */
+viewConnect();

@@ -1,0 +1,405 @@
+// Pure game rules (rulebook v4.1). No DOM, no network: the browser app and the Node tests share it.
+// Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
+
+export const COLORS = ["W", "U", "B", "R", "G"];
+export const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
+export const ALLIES = { W: ["G", "U"], U: ["W", "B"], B: ["U", "R"], R: ["B", "G"], G: ["R", "W"] };
+export const MAX_HP = 20;
+export const CLASSIC_CRITS = { success: "Sol Ring", failure: "Wastes" };
+
+export function affinity(colors, testColor) {
+  if (!colors || colors.length === 0) return 1;
+  let bonus = colors.includes(testColor) ? 3 : 0;
+  for (const ally of ALLIES[testColor]) if (colors.includes(ally)) bonus += 1;
+  return bonus;
+}
+
+export function cardValue(card) {
+  if (!card) return 0;
+  if (card.land) return 1;
+  return Math.max(0, Math.floor(card.cmc || 0));
+}
+
+export function levelInfo(level) {
+  return {
+    innate: level,
+    body: 2 * level + 1,
+    keywords: 1 + Math.floor((level - 1) / 2),
+    budget: 35 + 5 * level,
+    cap: level + 3,
+  };
+}
+
+const DC_TABLE = [
+  { upTo: 2, tier: "Beginner", dcs: [5, 7, 8, 9, 11] },
+  { upTo: 4, tier: "Veteran", dcs: [6, 8, 9, 11, 13] },
+  { upTo: 6, tier: "Champion", dcs: [7, 9, 11, 13, 15] },
+  { upTo: 8, tier: "Legendary", dcs: [8, 10, 12, 14, 16] },
+];
+export const DC_LABELS = ["Easy", "Medium", "Challenging", "Hard", "Epic"];
+export function dcRow(level) {
+  return DC_TABLE.find((row) => level <= row.upTo) || DC_TABLE[DC_TABLE.length - 1];
+}
+
+/** "{1}{R}{G}" → {symbols:["1","R","G"], cmc:3, colors:["R","G"], innate:["C","R","G"]} */
+export function parseCost(cost) {
+  const symbols = [...String(cost || "").matchAll(/\{([^}]+)\}/g)].map((m) => m[1].toUpperCase());
+  let cmc = 0;
+  const colors = [];
+  const innate = [];
+  for (const s of symbols) {
+    if (/^\d+$/.test(s)) {
+      cmc += Number(s);
+      for (let i = 0; i < Number(s); i++) innate.push("C");
+    } else if (COLORS.includes(s)) {
+      cmc += 1;
+      innate.push(s);
+      if (!colors.includes(s)) colors.push(s);
+    } else {
+      return { symbols, cmc: NaN, colors, innate, error: `Unknown mana symbol {${s}}` };
+    }
+  }
+  return { symbols, cmc, colors, innate };
+}
+
+export function validateCharacter(ch) {
+  const errors = [];
+  const level = Number(ch.level);
+  if (!ch.name || !ch.name.trim()) errors.push("Give your character a name.");
+  if (!(level >= 1 && level <= 8)) errors.push("Level must be between 1 and 8.");
+  const cost = parseCost(ch.cost);
+  if (cost.error) errors.push(cost.error);
+  else if (cost.cmc !== level) errors.push(`Your mana cost must add up to your level (${level}); ${ch.cost || "it"} adds up to ${cost.cmc}.`);
+  else if (cost.colors.length === 0) errors.push("Your mana cost needs at least one colored symbol, such as {R}.");
+  const info = levelInfo(level || 1);
+  const p = Number(ch.power), t = Number(ch.toughness);
+  if (!(p >= 0 && t >= 1)) errors.push("Power must be 0 or more and Toughness at least 1.");
+  else if (p + t !== info.body) errors.push(`Power + Toughness must be ${info.body} at Level ${level} (now ${p + t}).`);
+  const keywords = (ch.keywords || []).filter(Boolean);
+  if (keywords.length > info.keywords) errors.push(`At Level ${level} you may have ${info.keywords} keyword(s), not ${keywords.length}.`);
+  return errors;
+}
+
+/** Checks a 20-card Grimoire against the level. `names` may repeat only for basic lands. */
+export function validateGrimoire(names, getCard, level, crit) {
+  const errors = [];
+  const info = levelInfo(level);
+  const missing = names.filter((n) => !getCard(n));
+  if (missing.length) errors.push(`Unknown card(s): ${missing.join(", ")}.`);
+  if (names.length !== 20) errors.push(`A Grimoire has exactly 20 cards (now ${names.length}).`);
+  const seen = new Map();
+  for (const n of names) {
+    const card = getCard(n);
+    if (card && card.basic) continue;
+    seen.set(n, (seen.get(n) || 0) + 1);
+  }
+  const dupes = [...seen].filter(([, k]) => k > 1).map(([n]) => n);
+  if (dupes.length) errors.push(`Only one copy of each card, except basic lands: ${dupes.join(", ")}.`);
+  let total = 0, max = 0, over = [];
+  for (const n of names) {
+    const v = cardValue(getCard(n));
+    total += v;
+    max = Math.max(max, v);
+    if (v > info.cap) over.push(n);
+  }
+  if (total > info.budget) errors.push(`Mana Budget: your cards add up to ${total}, the limit at Level ${level} is ${info.budget}.`);
+  if (over.length) errors.push(`Card Cap: no card may cost more than ${info.cap} at Level ${level} (${[...new Set(over)].join(", ")}).`);
+  if (crit) {
+    if (!crit.success || !names.includes(crit.success)) errors.push(`Your Critical Success card (${crit.success || "none"}) must be in the Grimoire.`);
+    if (!crit.failure || !names.includes(crit.failure)) errors.push(`Your Critical Failure card (${crit.failure || "none"}) must be in the Grimoire.`);
+    if (crit.success && crit.success === crit.failure) errors.push("The two critical cards must be different.");
+  }
+  return { total, max, budget: info.budget, cap: info.cap, errors };
+}
+
+export function shuffle(arr, rng = Math.random) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/* ---------------- player state ---------------- */
+
+export function newPlayer(ch, grimoire, reserve, crit) {
+  const cost = parseCost(ch.cost);
+  return {
+    name: ch.name.trim(),
+    level: Number(ch.level),
+    cost: ch.cost,
+    colors: cost.colors,
+    innate: cost.innate,
+    power: Number(ch.power),
+    toughness: Number(ch.toughness),
+    keywords: (ch.keywords || []).filter(Boolean),
+    art: ch.art || "",
+    hp: MAX_HP,
+    dmg: 0,
+    down: false,
+    falls: 0,
+    tapped: false,
+    treasure: 0,
+    spent: cost.innate.map(() => false),
+    bank: [],
+    crit: { ...crit },
+    grimoire: [...grimoire],
+    hand: [],
+    graveyard: [],
+    battlefield: [],
+    exile: [],
+    fatigueExile: [],
+    reserve: [...reserve],
+    critDrawnInCombat: false,
+  };
+}
+
+/** Draws one card. Returns {card, exhaustion} — card is null when the Grimoire is empty (2 HP lost). */
+export function drawCard(p, { combat = false, rng = Math.random } = {}) {
+  if (p.grimoire.length === 0) {
+    p.hp = Math.max(0, p.hp - 2);
+    return { card: null, exhaustion: 2 };
+  }
+  let card = p.grimoire.shift();
+  let redrawn = false;
+  if (card === p.crit.failure) {
+    if (!combat) {
+      // The Critical Failure card cannot hide outside combat.
+      p.grimoire.push(card);
+      shuffle(p.grimoire, rng);
+      redrawn = true;
+      if (p.grimoire.length === 1) return { card: null, exhaustion: 0, redrawn };
+      card = p.grimoire.shift();
+      if (card === p.crit.failure) { p.grimoire.push(card); card = p.grimoire.shift(); }
+    } else {
+      p.critDrawnInCombat = true;
+    }
+  }
+  p.hand.push(card);
+  return { card, exhaustion: 0, redrawn };
+}
+
+export function startingHand(p, rng = Math.random) {
+  shuffle(p.grimoire, rng);
+  for (let i = 0; i < 3; i++) drawCard(p, { rng });
+}
+
+/* ---------------- Destiny Test ---------------- */
+
+function isCrit(p, name) {
+  if (name === p.crit.success) return "success";
+  if (name === p.crit.failure) return "failure";
+  return null;
+}
+
+function reveal(p, test) {
+  if (p.grimoire.length === 0) {
+    p.hp = Math.max(0, p.hp - 2);
+    test.exhaustion += 2;
+    return null;
+  }
+  return p.grimoire.shift();
+}
+
+/**
+ * Reveals the cards for a test. mode: "normal" | "advantage" | "disadvantage".
+ * Returns a test object; when test.stage === "return" the player must call returnCard().
+ */
+export function beginTest(p, { color, dc, mode = "normal", reason = "" }, getCard) {
+  const test = { color, dc, mode, reason, revealed: [], final: [], used: 0, effort: false, locked: null, returned: null, exhaustion: 0, stage: "choose" };
+  const first = reveal(p, test);
+  test.revealed.push(first);
+  const crit = first && isCrit(p, first);
+  if (crit) {
+    test.locked = crit;
+    test.final = [first];
+    test.stage = "locked";
+    return test;
+  }
+  const extra = mode === "normal" ? 1 : 2;
+  for (let i = 0; i < extra; i++) test.revealed.push(reveal(p, test));
+  if (mode === "normal") {
+    test.final = [...test.revealed];
+  } else if (mode === "advantage") {
+    test.stage = "return";
+  } else {
+    returnCard(p, test, disadvantageReturn(p, test, getCard));
+  }
+  return test;
+}
+
+/** Index of the card Disadvantage sends back: a Critical Success in 2nd/3rd, else the highest CMC (last one on a tie). */
+export function disadvantageReturn(p, test, getCard) {
+  const critIdx = test.revealed.findIndex((n, i) => i > 0 && n && n === p.crit.success);
+  if (critIdx > 0) return critIdx;
+  let best = 0, bestVal = -1;
+  test.revealed.forEach((n, i) => {
+    const v = n ? cardValue(getCard(n)) : -1;
+    if (v >= bestVal) { best = i; bestVal = v; }
+  });
+  return best;
+}
+
+export function returnCard(p, test, idx) {
+  const name = test.revealed[idx];
+  if (name) p.grimoire.push(name);
+  test.returned = idx;
+  test.final = test.revealed.filter((_, i) => i !== idx);
+  test.stage = "choose";
+}
+
+export function evaluateTest(p, test, getCard) {
+  if (test.locked) {
+    return { outcome: test.locked === "success" ? "critical_success" : "critical_failure", total: null, used: test.final[0] };
+  }
+  const usedName = test.final[test.used];
+  const crit = usedName && isCrit(p, usedName);
+  if (crit === "success") return { outcome: "critical_success", total: null, used: usedName };
+  if (crit === "failure") return { outcome: "critical_failure", total: null, used: usedName };
+  const values = test.final.map((n) => (n ? cardValue(getCard(n)) : 0));
+  const bonus = usedName ? affinity(getCard(usedName).colors, test.color) : 0;
+  const total = values.reduce((a, b) => a + b, 0) + bonus + (test.effort ? 1 : 0);
+  return { outcome: total >= test.dc ? "success" : "failure", total, values, bonus, used: usedName, margin: total - test.dc };
+}
+
+export function canEffort(p, test, getCard) {
+  if (test.locked || test.final.length < 2 || test.final.some((n) => !n)) return false;
+  const r = evaluateTest(p, { ...test, effort: false }, getCard);
+  return r.outcome === "success" || r.outcome === "failure";
+}
+
+/** Moves the cards, shuffles, and returns a summary for the GM. */
+export function finishTest(p, test, getCard, rng = Math.random) {
+  const result = evaluateTest(p, test, getCard);
+  test.final.forEach((name, i) => {
+    if (!name) return;
+    if (i === test.used || (test.effort && !test.locked)) p.graveyard.push(name);
+    else p.grimoire.push(name);
+  });
+  shuffle(p.grimoire, rng);
+  test.stage = "done";
+  return {
+    color: COLOR_NAMES[test.color],
+    dc: test.dc,
+    mode: test.mode,
+    outcome: result.outcome,
+    total: result.total,
+    margin: result.margin ?? null,
+    revealed: test.revealed.map((n) => n || "(empty Grimoire)"),
+    used_card: result.used || null,
+    effort: test.effort,
+    first_card_lock: !!test.locked,
+    exhaustion_damage: test.exhaustion,
+    grimoire_left: p.grimoire.length,
+  };
+}
+
+/* ---------------- damage, rests, combat ---------------- */
+
+/** Body and Soul: damage goes to Toughness first; the blow that empties it knocks out and spills the excess to HP. */
+export function applyDamage(p, amount) {
+  const n = Math.max(0, Math.floor(amount));
+  if (!n) return { knockedOut: false, hpLost: 0 };
+  if (p.down) {
+    p.hp = Math.max(0, p.hp - n);
+    return { knockedOut: false, hpLost: n };
+  }
+  const left = p.toughness - p.dmg;
+  if (n < left) {
+    p.dmg += n;
+    return { knockedOut: false, hpLost: 0 };
+  }
+  const excess = n - left;
+  p.dmg = p.toughness;
+  p.down = true;
+  p.falls += 1;
+  p.hp = Math.max(0, p.hp - excess);
+  // Equipment falls off when you are knocked out.
+  return { knockedOut: true, hpLost: excess };
+}
+
+export function heal(p, amount) {
+  p.hp = Math.min(MAX_HP, p.hp + Math.max(0, Math.floor(amount)));
+}
+
+export function recastCost(p) {
+  const tax = 2 * p.falls;
+  return (tax ? `{${tax}}` : "") + p.cost;
+}
+
+export function standUp(p) {
+  p.down = false;
+  p.dmg = 0;
+}
+
+export function shortRest(p, rng = Math.random) {
+  const healed = Math.floor((MAX_HP - p.hp) / 2);
+  p.hp += healed;
+  p.grimoire.push(...p.graveyard);
+  p.graveyard = [];
+  shuffle(p.grimoire, rng);
+  return { healed };
+}
+
+export function longRest(p, rng = Math.random) {
+  p.hp = MAX_HP;
+  p.grimoire.push(...p.graveyard, ...p.hand, ...p.exile, ...p.fatigueExile);
+  p.graveyard = [];
+  p.hand = [];
+  p.exile = [];
+  p.fatigueExile = [];
+  p.spent = p.innate.map(() => false);
+  startingHand(p, rng);
+}
+
+export function forcedBreath(p, rng = Math.random) {
+  p.hp = Math.max(0, p.hp - Math.floor(MAX_HP / 3));
+  p.grimoire.push(...p.graveyard, ...p.hand);
+  p.graveyard = [];
+  p.hand = [];
+  shuffle(p.grimoire, rng);
+  const lost = p.grimoire.splice(0, Math.floor(p.grimoire.length / 3));
+  p.fatigueExile.push(...lost);
+  return { exiled: lost };
+}
+
+export function startCombat(p) {
+  p.critDrawnInCombat = false;
+  p.bank = [];
+  p.falls = 0;
+}
+
+/** Start of a combat turn: untap, bank last turn's unspent innate mana, refresh innate mana, draw (unless skipDraw). */
+export function combatTurn(p, { skipDraw = false, bank = true, rng = Math.random } = {}) {
+  p.tapped = false;
+  if (bank) p.innate.forEach((m, i) => { if (!p.spent[i]) p.bank.push(m); });
+  p.spent = p.innate.map(() => false);
+  return skipDraw ? { card: null, exhaustion: 0, skipped: true } : drawCard(p, { combat: true, rng });
+}
+
+export function endCombat(p, getCard, rng = Math.random) {
+  p.dmg = 0;
+  p.down = false;
+  p.falls = 0;
+  p.tapped = false;
+  p.bank = [];
+  p.spent = p.innate.map(() => false);
+  const keep = [];
+  for (const n of p.battlefield) {
+    const card = getCard(n);
+    if (card && card.equipment) keep.push(n);
+    else p.graveyard.push(n);
+  }
+  p.battlefield = keep;
+  if (p.critDrawnInCombat) {
+    for (const zone of ["hand", "graveyard", "battlefield"]) {
+      const i = p[zone].indexOf(p.crit.failure);
+      if (i > -1) { p[zone].splice(i, 1); p.grimoire.push(p.crit.failure); }
+    }
+  }
+  p.critDrawnInCombat = false;
+  const returned = p.hand.length > 4 ? p.hand.splice(4) : [];
+  p.grimoire.push(...returned);
+  shuffle(p.grimoire, rng);
+  return { returned };
+}

@@ -1,0 +1,182 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as R from "../js/rules.js";
+
+const C = {
+  "Impulsive Pilferer": { cmc: 1, colors: ["R"] },
+  "Swashbuckler Extraordinaire": { cmc: 3, colors: ["R"] },
+  "Rhythm of the Wild": { cmc: 3, colors: ["R", "G"] },
+  "Treasure Nabber": { cmc: 3, colors: ["R"] },
+  "Bolt Bend": { cmc: 4, colors: ["R"] },
+  "Mayhem Devil": { cmc: 3, colors: ["B", "R"] },
+  "Sol Ring": { cmc: 1, colors: [] },
+  Wastes: { cmc: 0, colors: [], land: true, basic: true },
+  Mountain: { cmc: 0, colors: ["R"], land: true, basic: true },
+  Forest: { cmc: 0, colors: ["G"], land: true, basic: true },
+  "Swiftfoot Boots": { cmc: 2, colors: [], equipment: true },
+  "Ghor-Clan Rampager": { cmc: 4, colors: ["R", "G"] },
+  "Craterhoof Behemoth": { cmc: 8, colors: ["G"] },
+};
+const getCard = (n) => (C[n] ? { name: n, ...C[n] } : null);
+const fixedRng = () => 0; // shuffle with rng 0 is deterministic
+
+function player(grimoire) {
+  const p = R.newPlayer({ name: "Varra", level: 2, cost: "{R}{G}", power: 3, toughness: 2 }, grimoire, [], R.CLASSIC_CRITS);
+  return p;
+}
+
+test("affinity follows the rulebook table", () => {
+  assert.equal(R.affinity(["R"], "R"), 3);
+  assert.equal(R.affinity(["R", "G"], "G"), 4);
+  assert.equal(R.affinity(["B", "R"], "U"), 1);
+  assert.equal(R.affinity(["R"], "U"), 0);
+  assert.equal(R.affinity([], "W"), 1);
+  assert.equal(R.affinity(["W", "U", "G"], "W"), 5);
+});
+
+test("lands count as 1", () => {
+  assert.equal(R.cardValue(getCard("Mountain")), 1);
+  assert.equal(R.cardValue(getCard("Wastes")), 1);
+});
+
+test("rulebook example: strong color, Red DC 7, success exactly", () => {
+  const p = player(["Impulsive Pilferer", "Swashbuckler Extraordinaire"]);
+  const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
+  t.used = 1;
+  const r = R.evaluateTest(p, t, getCard);
+  assert.equal(r.total, 7);
+  assert.equal(r.outcome, "success");
+});
+
+test("rulebook example: off color, roleplay and Effort", () => {
+  const p = player(["Bolt Bend", "Mayhem Devil", "Mountain"]);
+  const t = R.beginTest(p, { color: "U", dc: 8 }, getCard);
+  assert.equal(R.evaluateTest(p, t, getCard).total, 7);
+  t.used = 1;
+  assert.equal(R.evaluateTest(p, t, getCard).total, 8);
+  t.used = 0;
+  assert.ok(R.canEffort(p, t, getCard));
+  t.effort = true;
+  assert.equal(R.evaluateTest(p, t, getCard).outcome, "success");
+  const summary = R.finishTest(p, t, getCard, fixedRng);
+  assert.deepEqual(p.graveyard.sort(), ["Bolt Bend", "Mayhem Devil"]);
+  assert.equal(summary.grimoire_left, 1);
+});
+
+test("first-card lock ends the test with one card", () => {
+  const p = player(["Wastes", "Bolt Bend", "Mayhem Devil"]);
+  const t = R.beginTest(p, { color: "R", dc: 5, mode: "advantage" }, getCard);
+  assert.equal(t.stage, "locked");
+  assert.equal(R.evaluateTest(p, t, getCard).outcome, "critical_failure");
+  assert.equal(R.canEffort(p, t, getCard), false);
+  R.finishTest(p, t, getCard, fixedRng);
+  assert.deepEqual(p.graveyard, ["Wastes"]);
+  assert.equal(p.grimoire.length, 2);
+});
+
+test("Critical Success in 2nd place works only when chosen", () => {
+  const p = player(["Bolt Bend", "Sol Ring"]);
+  const t = R.beginTest(p, { color: "U", dc: 15 }, getCard);
+  assert.equal(R.evaluateTest(p, t, getCard).outcome, "failure");
+  t.used = 1;
+  assert.equal(R.evaluateTest(p, t, getCard).outcome, "critical_success");
+});
+
+test("Disadvantage returns a Critical Success in 2nd/3rd, else the highest CMC", () => {
+  let p = player(["Mountain", "Sol Ring", "Bolt Bend"]);
+  let t = R.beginTest(p, { color: "R", dc: 5, mode: "disadvantage" }, getCard);
+  assert.deepEqual(t.final, ["Mountain", "Bolt Bend"]);
+  assert.deepEqual(p.grimoire, ["Sol Ring"]);
+  p = player(["Mountain", "Bolt Bend", "Impulsive Pilferer"]);
+  t = R.beginTest(p, { color: "R", dc: 5, mode: "disadvantage" }, getCard);
+  assert.deepEqual(t.final, ["Mountain", "Impulsive Pilferer"]);
+});
+
+test("Advantage lets the player return any card", () => {
+  const p = player(["Mountain", "Wastes", "Bolt Bend"]);
+  const t = R.beginTest(p, { color: "R", dc: 5, mode: "advantage" }, getCard);
+  assert.equal(t.stage, "return");
+  R.returnCard(p, t, 1);
+  assert.deepEqual(t.final, ["Mountain", "Bolt Bend"]);
+  assert.deepEqual(p.grimoire, ["Wastes"]);
+});
+
+test("empty Grimoire costs 2 HP per missing card and counts 0", () => {
+  const p = player(["Bolt Bend"]);
+  const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
+  assert.equal(p.hp, 18);
+  const r = R.evaluateTest(p, t, getCard);
+  assert.equal(r.total, 7);
+  assert.equal(R.canEffort(p, t, getCard), false);
+});
+
+test("Critical Failure drawn outside combat is replaced; in combat it stays", () => {
+  let p = player(["Wastes", "Bolt Bend"]);
+  R.drawCard(p, { rng: () => 0.99 });
+  assert.ok(!p.hand.includes("Wastes"));
+  p = player(["Wastes", "Bolt Bend"]);
+  R.startCombat(p);
+  R.drawCard(p, { combat: true });
+  assert.deepEqual(p.hand, ["Wastes"]);
+  R.endCombat(p, getCard, fixedRng);
+  assert.ok(p.grimoire.includes("Wastes"));
+  assert.ok(!p.hand.includes("Wastes"));
+});
+
+test("Body and Soul: Toughness first, knockout spills excess to HP", () => {
+  const p = player([]);
+  assert.equal(R.applyDamage(p, 1).knockedOut, false);
+  assert.equal(p.dmg, 1);
+  const r = R.applyDamage(p, 4);
+  assert.equal(r.knockedOut, true);
+  assert.equal(p.hp, 17);
+  assert.equal(R.recastCost(p), "{2}{R}{G}");
+  R.applyDamage(p, 2);
+  assert.equal(p.hp, 15);
+});
+
+test("end of combat: equipment stays, the rest goes, hand capped at 4", () => {
+  const p = player(["Mountain"]);
+  p.battlefield = ["Swiftfoot Boots", "Ghor-Clan Rampager"];
+  p.hand = ["Bolt Bend", "Mayhem Devil", "Treasure Nabber", "Sol Ring", "Forest"];
+  p.dmg = 1;
+  const r = R.endCombat(p, getCard, fixedRng);
+  assert.deepEqual(p.battlefield, ["Swiftfoot Boots"]);
+  assert.deepEqual(p.graveyard, ["Ghor-Clan Rampager"]);
+  assert.equal(p.hand.length, 4);
+  assert.deepEqual(r.returned, ["Forest"]);
+  assert.equal(p.dmg, 0);
+});
+
+test("rests", () => {
+  const p = player(["Mountain"]);
+  p.hp = 9;
+  p.graveyard = ["Bolt Bend"];
+  assert.equal(R.shortRest(p, fixedRng).healed, 5);
+  assert.equal(p.hp, 14);
+  assert.equal(p.grimoire.length, 2);
+  p.hand = ["Sol Ring"];
+  R.longRest(p, fixedRng);
+  assert.equal(p.hp, 20);
+  assert.equal(p.hand.length, 3);
+});
+
+test("grimoire validation", () => {
+  const names = ["Sol Ring", "Wastes", "Bolt Bend", "Craterhoof Behemoth", "Mountain", "Mountain", "Bolt Bend"];
+  const v = R.validateGrimoire(names, getCard, 2, R.CLASSIC_CRITS);
+  assert.ok(v.errors.some((e) => e.includes("exactly 20")));
+  assert.ok(v.errors.some((e) => e.includes("Bolt Bend") && e.includes("one copy")));
+  assert.ok(v.errors.some((e) => e.includes("Card Cap")));
+  assert.ok(!v.errors.some((e) => e.includes("Mountain")));
+});
+
+test("character validation", () => {
+  assert.deepEqual(R.validateCharacter({ name: "Varra", level: 2, cost: "{R}{G}", power: 3, toughness: 2, keywords: ["Haste"] }), []);
+  const errs = R.validateCharacter({ name: "X", level: 2, cost: "{R}", power: 3, toughness: 3, keywords: ["Haste", "Trample"] });
+  assert.equal(errs.length, 3);
+});
+
+test("DC rows", () => {
+  assert.deepEqual(R.dcRow(2).dcs, [5, 7, 8, 9, 11]);
+  assert.deepEqual(R.dcRow(7).dcs, [8, 10, 12, 14, 16]);
+});
