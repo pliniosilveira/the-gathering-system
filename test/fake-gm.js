@@ -24,7 +24,7 @@ const SCRIPT = [
       use("write_memory", { doc: "campaign_log", mode: "append", title: "The chase", text: "The hero chased the Dodger through Gateway Plaza." }),
     ],
   }),
-  () => ({ text: "The Warboss swings.", tools: [use("adjust_player", { damage: 3, reason: "Warboss hit" }), use("update_card", { id: "t3", damage: 1 }), use("offer_actions", { actions: [{ label: "Hit back" }] })] }),
+  () => ({ text: "The Warboss swings.", tools: [use("adjust_player", { damage: 3, reason: "Warboss hit" }), use("update_card", { id: "t3", damage: 1, power: 3 }), use("move_player_card", { from: "grimoire", to: "hand", reason: "a draw effect" }), use("set_player", { treasure: 2, add_mana: "R", reason: "Treasure found" }), use("offer_actions", { actions: [{ label: "Hit back" }] })] }),
   () => ({ text: "The fight ends.", tools: [use("set_combat", { active: false }), use("give_card", { card_name: "Rocky Tar Pit", reason: "found in the market" }), use("update_card", { id: "nope" }), use("offer_actions", { actions: [{ label: "Rest" }] })] }),
 ];
 

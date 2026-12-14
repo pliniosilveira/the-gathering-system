@@ -37,13 +37,16 @@ export const TOOLS = [
   },
   {
     name: "update_card",
-    description: "Change a card on the story table: mark damage on its Toughness, heal it, tap or untap it, change its caption, or remove it when it leaves the scene or dies.",
+    description: "Change a card on the story table: mark damage on its Toughness, heal it, set its Power, Toughness or damage outright, tap or untap it, change its caption, or remove it when it leaves the scene or dies.",
     input_schema: {
       type: "object",
       properties: {
         id: { type: "string" },
         damage: { type: "integer", description: "Damage to add to its Toughness." },
         heal: { type: "integer" },
+        set_damage: { type: "integer", description: "Set its damage to exactly this." },
+        power: { type: "integer", description: "Set its Power (pump, shrink, buffs)." },
+        toughness: { type: "integer", description: "Set its Toughness." },
         tapped: { type: "boolean" },
         caption: { type: "string" },
         ally: { type: "boolean", description: "Move the card to the player's side (true) or back to the story table (false)." },
@@ -77,6 +80,37 @@ export const TOOLS = [
     input_schema: {
       type: "object",
       properties: { damage: { type: "integer" }, hp_loss: { type: "integer" }, heal: { type: "integer" }, treasure: { type: "integer" }, reason: { type: "string" } },
+      required: ["reason"],
+    },
+  },
+  {
+    name: "move_player_card",
+    description: "Move one of the player's own cards between their zones, for card effects (discard, mill, return to hand, reanimate, draw) or to fix the table. From the grimoire with no card_name, takes the top card (a draw). Moving into the grimoire shuffles it.",
+    input_schema: {
+      type: "object",
+      properties: {
+        card_name: { type: "string", description: "Exact name of the card. Leave out to take the top card of the grimoire." },
+        from: { type: "string", enum: ["hand", "battlefield", "attached", "graveyard", "grimoire", "reserve", "exile"] },
+        to: { type: "string", enum: ["hand", "battlefield", "attached", "graveyard", "grimoire", "reserve", "exile"] },
+        reason: { type: "string" },
+      },
+      required: ["from", "to", "reason"],
+    },
+  },
+  {
+    name: "set_player",
+    description: "Set the player's numbers outright, to fix the table or follow a card effect: hp, toughness_damage, treasure, tapped, extra mana. Use adjust_player for ordinary damage and healing.",
+    input_schema: {
+      type: "object",
+      properties: {
+        hp: { type: "integer" },
+        toughness_damage: { type: "integer" },
+        treasure: { type: "integer" },
+        tapped: { type: "boolean" },
+        add_mana: { type: "string", description: "Mana to add to the player's pool, like \"R\" or \"RG\" or \"C\" (from a land, Treasure or effect)." },
+        clear_extra_mana: { type: "boolean", description: "Empty the banked and extra mana." },
+        reason: { type: "string" },
+      },
       required: ["reason"],
     },
   },
@@ -162,6 +196,7 @@ export function buildSystem(rulebook) {
 - Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
 - Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). If the result has player_adjustment, the player changed the total by hand (adjustment_reason says why, when given): accept the result as final, like a fellow player at the table. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
 - <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
+- The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card.
 - Rewards: Treasure with adjust_player, cards (including the land of a place they conquer) with give_card. Level ups only at major milestones: tell the player, and they edit their character.
 
 # Combat (rulebook section 5)

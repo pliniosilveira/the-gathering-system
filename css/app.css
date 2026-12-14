@@ -227,3 +227,8 @@ details.advanced summary { cursor: pointer; font-weight: 600; }
 .card.living .c-pt.boosted { color: #1f6b2a; font-weight: 700; box-shadow: 0 0 0 2px #4caf50 inset; }
 .btn.small { padding: 4px 9px; font-size: 13px; }
 .move { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: 6px; }
+.pool .addmana { width: 1.3em; height: 1.3em; border-radius: 50%; border: 1px dashed var(--stitch); color: var(--chalk); font-size: 14px; line-height: 1; }
+.droppable.drop-over { outline: 2px dashed var(--brass); outline-offset: 2px; background: rgba(205, 165, 82, .08); }
+body.is-dragging .droppable { outline: 1px dashed rgba(205, 165, 82, .35); outline-offset: 2px; }
+[draggable="true"] { cursor: grab; }
+.sheet .track { color: var(--chalk); max-width: 260px; }

@@ -626,13 +626,16 @@ const handlers = {
       if (i.remove) { s.table.splice(idx, 1); renderAll(); return { removed: t.id }; }
       if (i.damage) t.dmg += i.damage;
       if (i.heal) t.dmg = Math.max(0, t.dmg - i.heal);
+      if (Number.isInteger(i.set_damage)) t.dmg = Math.max(0, i.set_damage);
+      if (Number.isInteger(i.power)) t.power = i.power;
+      if (Number.isInteger(i.toughness)) t.toughness = Math.max(0, i.toughness);
       if (typeof i.tapped === "boolean") t.tapped = i.tapped;
       if (i.caption) t.caption = i.caption;
       if (typeof i.ally === "boolean") t.ally = i.ally;
       renderAll();
       const out = t.toughness != null && t.dmg >= t.toughness;
       const hint = i.damage ? R.combatHint(s) : null;
-      return { id: t.id, damage: t.dmg, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
+      return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
     },
     call_test(i) {
       return new Promise((resolve) => {
@@ -668,6 +671,31 @@ const handlers = {
       renderMat();
       const hint = i.damage && !app.state.combat ? "Combat mode is off. If this blow is part of a fight, call set_combat with active true now." : null;
       return { hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, treasure: p.treasure, ...out, ...(hint ? { warning: hint } : {}) };
+    },
+    move_player_card({ card_name, from, to, reason }) {
+      const p = P();
+      const zoneList = from === "exile" ? [...p.exile, ...p.fatigueExile] : (p[from] || []);
+      const name = card_name ?? (from === "grimoire" ? p.grimoire[0] : undefined);
+      if (!name) throw new Error(from === "grimoire" ? "The Grimoire is empty." : "card_name is needed unless you take the top card of the grimoire.");
+      const found = zoneList.find((n) => n.toLowerCase() === String(name).toLowerCase());
+      if (!found) throw new Error(`No [${name}] in the player's ${from}. It holds: ${zoneList.join(", ") || "nothing"}.`);
+      if (!R.moveCard(p, found, from, to)) throw new Error(`Could not move [${found}] from ${from} to ${to}.`);
+      sys(`The GM moved ${card_name ? found : "the top card of your Grimoire"} from your ${R.ZONES[from]} to your ${R.ZONES[to]}${reason ? ` (${reason})` : ""}.`);
+      renderMat();
+      return { moved: found, from, to };
+    },
+    set_player(i) {
+      const p = P(), bits = [];
+      if (Number.isInteger(i.hp)) { p.hp = Math.max(0, i.hp); bits.push(`HP ${p.hp}`); }
+      if (Number.isInteger(i.toughness_damage)) { p.dmg = Math.max(0, i.toughness_damage); bits.push(`Toughness damage ${p.dmg}`); }
+      if (Number.isInteger(i.treasure)) { p.treasure = Math.max(0, i.treasure); bits.push(`Treasure ${p.treasure}`); }
+      if (typeof i.tapped === "boolean") { p.tapped = i.tapped; bits.push(i.tapped ? "tapped" : "untapped"); }
+      if (i.clear_extra_mana) { p.bank = []; bits.push("extra mana emptied"); }
+      const mana = String(i.add_mana || "").toUpperCase().replace(/[^WUBRGC]/g, "").split("").filter(Boolean);
+      if (mana.length) { p.bank.push(...mana); bits.push(`+${mana.map((m) => `{${m}}`).join("")} mana`); }
+      if (bits.length) sys(`The GM set ${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.`);
+      renderMat();
+      return { hp: p.hp, toughness_damage: p.dmg, treasure: p.treasure, tapped: p.tapped, extra_mana: p.bank.join("") };
     },
     async give_card({ card_name, reason }) {
       const c = await resolveCard(card_name);
@@ -835,13 +863,13 @@ function renderCast() {
   const others = s.table.filter((t) => !t.ally);
   for (const t of others) row.append(tableCard(t));
   if (!others.length) row.append(h("div", { class: "empty-slot" }, "Nobody here yet"));
-  $("cast").replaceChildren(place, h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it")), row));
+  $("cast").replaceChildren(place, dropTarget(h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it, drag it to your playmat to make it an ally")), row), "table"));
   $("where").textContent = s.location ? `${s.location.name}` : "";
 }
 
 /** A card the GM runs (enemy, neutral or ally), with its damage, tapped state and status badges. */
 function tableCard(t) {
-  const el = cardEl(t.name, { onclick: () => inspectTable(t.id) });
+  const el = draggable(cardEl(t.name, { onclick: () => inspectTable(t.id) }), { kind: "table", id: t.id });
   if (t.tapped) el.classList.add("tapped");
   if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
   if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
@@ -974,23 +1002,83 @@ function stepper(label, value, dec, inc) {
       h("span", { class: "num" }, value),
       h("button", { class: "step", type: "button", "aria-label": `${label} up`, onclick: inc }, "+")));
 }
-function zone(title, sub, grow) {
+function zone(title, sub, grow, key) {
   const cards = h("div", { class: "cards" });
-  return [h("div", { class: `zone${grow ? " grow" : ""}` }, h("div", { class: "zone-label" }, title, sub ? h("small", {}, sub) : null), cards), cards];
+  const z = h("div", { class: `zone${grow ? " grow" : ""}` }, h("div", { class: "zone-label" }, title, sub ? h("small", {}, sub) : null), cards);
+  if (key) dropTarget(z, key);
+  return [z, cards];
+}
+
+/* ---------- drag and drop ---------- */
+
+// What is being dragged: {kind: "player", zone, name} for the player's own cards, {kind: "table", id} for cards the GM runs.
+let dragging = null;
+/** Makes a card draggable. `data` may be a function, read when the drag starts (the Grimoire's top card, say). */
+function draggable(el, data) {
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    dragging = typeof data === "function" ? data() : data;
+    if (!dragging || app.test) { e.preventDefault(); dragging = null; return; }
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragging.name || dragging.id);
+    document.body.classList.add("is-dragging");
+  });
+  el.addEventListener("dragend", () => {
+    dragging = null;
+    document.body.classList.remove("is-dragging");
+    document.querySelectorAll(".drop-over").forEach((x) => x.classList.remove("drop-over"));
+  });
+  return el;
+}
+/** Where a drop can land: a player zone key (R.ZONES), "allies" (the playmat's side for GM-run cards) or "table" (the story table). */
+function canDrop(d, target) {
+  if (!d || app.test) return false;
+  if (d.kind === "table") return true;
+  return !!R.ZONES[target] && target !== d.zone;
+}
+function dropTarget(el, target) {
+  el.classList.add("droppable");
+  el.addEventListener("dragover", (e) => { if (!canDrop(dragging, target)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; el.classList.add("drop-over"); });
+  el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("drop-over"); });
+  el.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.remove("drop-over");
+    const d = dragging;
+    dragging = null;
+    if (canDrop(d, target)) dropCard(d, target);
+  });
+  return el;
+}
+function dropCard(d, target) {
+  if (d.kind === "table") {
+    const t = app.state.table.find((x) => x.id === d.id);
+    const ally = target !== "table";
+    if (!t || !!t.ally === ally) return;
+    t.ally = ally;
+    event(ally ? `${t.name} (${t.id}) is my ally: moved it to my playmat.` : `${t.name} (${t.id}) is not on my side: moved it back to the story table.`);
+  } else {
+    if (!R.moveCard(P(), d.name, d.zone, target)) return;
+    const what = d.zone === "grimoire" ? `the top card of my Grimoire, [${d.name}],` : `[${d.name}]`;
+    event(`Moved ${what} by hand from my ${R.ZONES[d.zone]} to my ${R.ZONES[target]}${target === "grimoire" ? " (shuffled in)" : ""}.`);
+  }
+  renderAll();
+  saveSoon();
 }
 function renderMat() {
   const p = P(), s = app.state;
   const zones = [];
   // command zone
-  let [z, c] = zone("Command zone", "your Living Card");
+  let [z, c] = zone("Command zone", "your Living Card", false, "attached");
   const hero = cardEl(p.art || "", { living: p, onclick: () => { p.tapped = !p.tapped; event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card."); renderMat(); } });
   if (p.tapped) hero.classList.add("tapped");
   if (p.down) hero.classList.add("down");
   const pool = h("div", { class: "pool" },
     p.innate.map((m, i) => h("button", { type: "button", class: p.spent[i] ? "spent" : "", title: "Innate mana: click to spend or restore", onclick: () => { p.spent[i] = !p.spent[i]; renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))),
-    p.bank.map((m, i) => h("button", { type: "button", title: "Banked mana: click to spend", onclick: () => { p.bank.splice(i, 1); renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))));
+    p.bank.map((m, i) => h("button", { type: "button", title: "Extra or banked mana: click to spend", onclick: () => { p.bank.splice(i, 1); renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))),
+    h("button", { type: "button", class: "addmana", title: "Add mana (a land, a Treasure, a card effect)", "aria-label": "Add mana", onclick: addMana }, "+"));
   const track = h("div", { class: "track" },
-    stepper("Hit Points", `${p.hp}/20`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { R.heal(p, 1); renderMat(); saveSoon(); }),
+    stepper("Hit Points", `${p.hp}/20`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { p.hp++; renderMat(); saveSoon(); }),
     stepper("Toughness damage", `${p.dmg}/${R.toughnessOf(p)}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { const r = R.applyDamage(p, 1, getCard); if (r.equipmentFell?.length) sys(`Knocked out: ${r.equipmentFell.join(", ")} fell off. Equip it again outside combat.`); renderMat(); saveSoon(); }),
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
@@ -999,7 +1087,7 @@ function renderMat() {
   R.refreshBoost(p, getCard);
   const stack = h("div", { class: "hero-stack", style: { "--n": p.attached.length } },
     p.attached.map((n, i) => {
-      const el = cardEl(n, { onclick: () => inspect(n, "attached", i) });
+      const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
       el.classList.add("attached");
       el.style.setProperty("--i", p.attached.length - 1 - i);
       el.title = `${n}, attached to you`;
@@ -1009,36 +1097,36 @@ function renderMat() {
   c.append(stack, track);
   zones.push(z);
   // battlefield
-  [z, c] = zone("Battlefield", "permanents you control", true);
+  [z, c] = zone("Battlefield", "permanents you control", true, "battlefield");
   if (!p.battlefield.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
-  p.battlefield.forEach((n, i) => c.append(cardEl(n, { onclick: () => inspect(n, "battlefield", i) })));
+  p.battlefield.forEach((n, i) => c.append(draggable(cardEl(n, { onclick: () => inspect(n, "battlefield", i) }), { kind: "player", zone: "battlefield", name: n })));
   zones.push(z);
   // allies the GM runs on the player's side
   const allies = s.table.filter((t) => t.ally);
   if (allies.length) {
-    [z, c] = zone("Allies", "on your side, run by the GM");
+    [z, c] = zone("Allies", "on your side, run by the GM", false, "allies");
     z.classList.add("allies");
     for (const t of allies) c.append(tableCard(t));
     zones.push(z);
   }
   // hand
-  [z, c] = zone("Hand", `${p.hand.length} cards`);
+  [z, c] = zone("Hand", `${p.hand.length} cards`, false, "hand");
   if (!p.hand.length) c.append(h("div", { class: "empty-slot" }, "Empty until a rest"));
-  p.hand.forEach((n, i) => c.append(cardEl(n, { onclick: () => inspect(n, "hand", i) })));
+  p.hand.forEach((n, i) => c.append(draggable(cardEl(n, { onclick: () => inspect(n, "hand", i) }), { kind: "player", zone: "hand", name: n })));
   zones.push(z);
   // piles
-  [z, c] = zone("Grimoire", `${p.grimoire.length} cards`);
-  c.append(h("button", { class: "card deckback", type: "button", title: "See every card in your Grimoire. It is shuffled when you close the view.", disabled: !!app.test, onclick: () => pile("Grimoire", p.grimoire, { zone: "grimoire", shuffle: true, note: "Sorted by name, not by deck order. Your Grimoire is shuffled when you close this." }) }, h("span", {}, p.grimoire.length)));
+  [z, c] = zone("Grimoire", `${p.grimoire.length} cards`, false, "grimoire");
+  c.append(draggable(h("button", { class: "card deckback", type: "button", title: "See every card in your Grimoire (it is shuffled when you close the view), or drag it to take the top card.", disabled: !!app.test, onclick: () => pile("Grimoire", p.grimoire, { zone: "grimoire", shuffle: true, note: "Sorted by name, not by deck order. Your Grimoire is shuffled when you close this." }) }, h("span", {}, p.grimoire.length)), () => (p.grimoire.length ? { kind: "player", zone: "grimoire", name: p.grimoire[0] } : null)));
   zones.push(z);
-  [z, c] = zone("Graveyard", `${p.graveyard.length}`);
-  c.append(p.graveyard.length ? cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard, { zone: "graveyard" }) }) : h("div", { class: "empty-slot" }, "Empty"));
+  [z, c] = zone("Graveyard", `${p.graveyard.length}`, false, "graveyard");
+  c.append(p.graveyard.length ? draggable(cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard, { zone: "graveyard" }) }), { kind: "player", zone: "graveyard", name: p.graveyard[p.graveyard.length - 1] }) : h("div", { class: "empty-slot" }, "Empty"));
   zones.push(z);
   const exiled = [...p.exile, ...p.fatigueExile];
-  [z, c] = zone("Reserve", `${p.reserve.length}`);
+  [z, c] = zone("Reserve", `${p.reserve.length}`, false, "reserve");
   c.append(h("button", { class: "card deckback", type: "button", title: "Cards you own outside the Grimoire", onclick: () => pile("Reserve", p.reserve, { zone: "reserve" }) }, h("span", {}, p.reserve.length)));
   zones.push(z);
   if (exiled.length) {
-    [z, c] = zone("Exile", `${exiled.length}`);
+    [z, c] = zone("Exile", `${exiled.length}`, false, "exile");
     c.append(h("button", { class: "card deckback", type: "button", onclick: () => pile("Exile (back at a Long Rest)", exiled, { zone: "exile" }) }, h("span", {}, exiled.length)));
     zones.push(z);
   }
@@ -1047,7 +1135,7 @@ function renderMat() {
   $("btnTurn").hidden = !s.combat;
   $("btnTurn").textContent = s.turn === 0 ? "Begin turn 1" : "Next turn";
   $("btnRecharge").hidden = s.combat;
-  for (const id of ["btnShort", "btnLong", "btnBreath", "btnDeck"]) $(id).disabled = s.combat;
+  // Rests are meant for outside combat, but the table trusts the player: nothing is locked.
   $("matNote").textContent = s.combat ? `Combat · turn ${s.turn} · about ${s.turn * 15} minutes in` : "Exploration: your hand stays fixed until a rest.";
   const chip = $("modeChip");
   chip.textContent = s.combat ? `Combat · turn ${s.turn}` : "Exploration";
@@ -1163,16 +1251,33 @@ function moveRow(name, from) {
 }
 function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
-function inspectTable(id) {
+/** Adds one mana of a chosen color to the extra (banked) pool. */
+function addMana() {
+  const pick = (m) => act(m === "C" ? "Colorless" : R.COLOR_NAMES[m], () => { P().bank.push(m); event(`Added {${m}} to my mana by hand.`); }, "btn small");
+  openSheet(h("div", { class: "info" }, h("h3", {}, "Add mana"), h("div", { class: "note" }, "From a land, a Treasure or a card effect. Click a pip on your mat to spend it."),
+    h("div", { class: "btnrow" }, ["W", "U", "B", "R", "G", "C"].map(pick)), h("div", { class: "btnrow" }, act("Close", () => {}))));
+}
+
+function inspectTable(id, before = null) {
   const t = app.state.table.find((x) => x.id === id);
   if (!t) return;
+  // Number changes are reported once, when the card view closes, against the values it opened with.
+  before ??= `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage`;
+  const change = (fn) => { fn(); renderAll(); saveSoon(); inspectTable(id, before); onSheetClose = report; };
+  const report = () => {
+    const after = `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage`;
+    if (after !== before) event(`Changed ${t.name} (${t.id}) by hand: now ${after} (was ${before}).`);
+  };
+  const nums = h("div", { class: "track" },
+    stepper("Power", t.power ?? "–", () => change(() => { t.power = (t.power ?? 0) - 1; }), () => change(() => { t.power = (t.power ?? 0) + 1; })),
+    stepper("Toughness", t.toughness ?? "–", () => change(() => { t.toughness = Math.max(0, (t.toughness ?? 0) - 1); }), () => change(() => { t.toughness = (t.toughness ?? 0) + 1; })),
+    stepper("Damage", t.dmg, () => change(() => { t.dmg = Math.max(0, t.dmg - 1); }), () => change(() => { t.dmg++; })));
   const row = h("div", { class: "btnrow" },
-    act("Mark 1 damage", () => { t.dmg++; event(`Marked 1 damage on ${t.name} (${t.id}).`); }),
-    act("Remove 1 damage", () => { t.dmg = Math.max(0, t.dmg - 1); event(`Removed 1 damage from ${t.name} (${t.id}).`); }),
-    act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; }),
+    act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; event(`${t.tapped ? "Tapped" : "Untapped"} ${t.name} (${t.id}) by hand.`); }),
+    act("Remove from play", () => { app.state.table.splice(app.state.table.indexOf(t), 1); event(`Removed ${t.name} (${t.id}) from the table by hand.`); }),
     act(t.ally ? "Move to the story table" : "Move to my side (ally)", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is my ally: moved it to my playmat.` : `${t.name} (${t.id}) is not on my side: moved it back to the story table.`); }),
     act("Close", () => {}));
-  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM tracks enemies; change them by hand only to fix a mistake."), row));
+  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
 }
 
 /** Shows every card in a pile. With shuffle, the cards are listed by name (not deck order) and the pile is shuffled on close. */
