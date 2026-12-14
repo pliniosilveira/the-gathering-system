@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
-import { LocalStore, DriveStore, NeedsGoogleSignIn, DOCS } from "./storage.js";
+import { LocalStore, DriveStore, NeedsGoogleSignIn, DOCS, fetchPublicDoc } from "./storage.js";
 import { GameMaster, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
@@ -58,7 +58,7 @@ Swashbuckler Extraordinaire`,
 /* ================= settings ================= */
 
 const settings = Object.assign(
-  { model: "claude-opus-5-5", effort: "medium", storage: "drive", googleClientId: "", googleApiKey: "" },
+  { model: "claude-opus-5-5", effort: "medium", storage: "local", googleClientId: "", googleApiKey: "" },
   JSON.parse(localStorage.getItem("tgs.settings") || "{}"),
 );
 function saveSettings() { localStorage.setItem("tgs.settings", JSON.stringify(settings)); }
@@ -104,15 +104,17 @@ function viewConnect(message) {
   const effort = h("select", {}, [["low", "Low: fastest, cheapest"], ["medium", "Medium (recommended)"], ["high", "High: most careful"]].map(([v, l]) => h("option", { value: v, selected: v === settings.effort }, l)));
   const clientId = h("input", { value: settings.googleClientId, placeholder: "1234…apps.googleusercontent.com", spellcheck: "false" });
   const gKey = h("input", { value: settings.googleApiKey, placeholder: "AIza… (optional)", spellcheck: "false" });
-  const radio = (v, title, text) => h("label", {}, h("input", { type: "radio", name: "storage", value: v, checked: settings.storage === v }), h("span", {}, h("b", {}, title), text));
-  const storage = h("div", { class: "choice" },
-    radio("drive", "Google Drive (recommended)", "Each campaign gets a folder with three Google Docs the GM reads and writes: Campaign log, World state and Characters."),
-    radio("local", "This browser only", "No Google account needed. Memory stays in this browser and is lost if you clear site data."));
+  const useDrive = h("input", { type: "checkbox", checked: settings.storage === "drive" });
+  const storage = h("details", { class: "advanced", open: settings.storage === "drive" },
+    h("summary", {}, "Advanced: let the GM write straight into Google Drive"),
+    h("p", { class: "hint" }, "Needs a one-time Google Cloud setup (about 10 minutes). Without it, the GM saves its notes in this browser and you copy them into your docs with one click."),
+    h("label", { class: "field" }, h("span", {}, useDrive, " Save campaigns to my Google Drive")));
   const googleBox = h("div", { class: "fields" },
-    field("Google OAuth Client ID", clientId, h("span", {}, "One-time setup, about 5 minutes: ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#google-drive-setup", target: "_blank", rel: "noopener" }, "how to get one")), true),
-    field("Google API key (only to import existing docs)", gKey, h("span", {}, "Lets you pick docs you already have in Drive. ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#import-an-existing-campaign", target: "_blank", rel: "noopener" }, "How to get one")), true));
-  const syncGoogle = () => { googleBox.hidden = storage.querySelector("input:checked").value !== "drive"; };
-  storage.addEventListener("change", syncGoogle);
+    field("Google OAuth Client ID", clientId, h("span", {}, "One-time setup, about 5 minutes: ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#advanced-let-the-gm-write-straight-into-google-drive", target: "_blank", rel: "noopener" }, "how to get one")), true),
+    field("Google API key (only to import existing docs)", gKey, h("span", {}, "Lets you pick docs you already have in Drive. ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#pick-existing-docs-from-drive-optional", target: "_blank", rel: "noopener" }, "How to get one")), true));
+  storage.append(googleBox);
+  const syncGoogle = () => { googleBox.hidden = !useDrive.checked; };
+  useDrive.addEventListener("change", syncGoogle);
   const err = h("div");
   const go = h("button", { class: "btn primary", type: "button" }, "Continue");
   go.addEventListener("click", async () => {
@@ -122,7 +124,7 @@ function viewConnect(message) {
     setKey(k, remember.checked);
     settings.model = model.value;
     settings.effort = effort.value;
-    settings.storage = storage.querySelector("input:checked").value;
+    settings.storage = useDrive.checked ? "drive" : "local";
     settings.googleClientId = clientId.value.trim();
     settings.googleApiKey = gKey.value.trim();
     saveSettings();
@@ -146,7 +148,7 @@ function viewConnect(message) {
   syncGoogle();
   paper(
     h("h1", {}, "The Gathering System"),
-    h("p", { class: "lead" }, "A tabletop role-playing game played with Magic cards. Claude is your Game Master; your campaign's memory lives in Google Docs."),
+    h("p", { class: "lead" }, "A tabletop role-playing game played with Magic cards. Claude is your Game Master. All you need is a Claude API key."),
     message ? h("div", { class: "callout bad" }, message) : null,
     h("h2", {}, "1. Your Game Master"),
     h("div", { class: "fields" },
@@ -156,8 +158,8 @@ function viewConnect(message) {
     h("label", { class: "field" }, h("span", {}, remember, " Remember the key on this device")),
     h("p", { class: "hint" }, "Your key stays in this browser and is sent only to api.anthropic.com. Without “remember”, it is forgotten when you close the tab."),
     h("h2", {}, "2. Campaign memory"),
+    h("p", { class: "hint" }, "Campaigns are saved in this browser. To keep using Google Docs you already have, import them from a share link on the next screen."),
     storage,
-    googleBox,
     err,
     h("div", { class: "btnrow" }, go),
     h("p", { class: "legal" }, "Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Card images and data from Scryfall."),
@@ -293,11 +295,23 @@ function viewImport() {
   const rows = Object.entries(slots).map(([key, slot]) => {
     const status = h("span", { class: "hint" }, slot.required ? "Required" : "Optional");
     const paste = h("textarea", { hidden: true, rows: 6, placeholder: `Paste your ${slot.label.toLowerCase()} here` });
-    const set = (text, file, how) => {
-      picked[key] = { text, file, label: slot.label };
+    const set = (text, file, how, link = null) => {
+      picked[key] = { text, file, link, label: slot.label };
       status.textContent = `${how} · ${text.length.toLocaleString()} characters`;
     };
     paste.addEventListener("input", () => set(paste.value, null, "Pasted"));
+    const linkIn = h("input", { placeholder: "https://docs.google.com/document/d/…", spellcheck: "false" });
+    const load = h("button", { class: "btn primary", type: "button" }, "Load");
+    const loadLink = async () => {
+      const url = linkIn.value.trim();
+      if (!url) return;
+      err.replaceChildren();
+      load.disabled = true; load.textContent = "Loading…";
+      try { set(await fetchPublicDoc(url), null, "Loaded from Google Docs", url); } catch (e) { err.append(h("div", { class: "callout bad" }, `${slot.label}: ${e.message}`)); }
+      load.disabled = false; load.textContent = "Load";
+    };
+    load.addEventListener("click", loadLink);
+    linkIn.addEventListener("change", loadLink);
     const upload = h("input", { type: "file", accept: ".txt,.md,text/plain,text/markdown", hidden: true });
     upload.addEventListener("change", async () => { const file = upload.files[0]; if (file) set(await file.text(), null, `Uploaded ${file.name}`); });
     const pick = canPick ? h("button", { class: "btn primary", type: "button", onclick: async () => {
@@ -312,8 +326,9 @@ function viewImport() {
       h("div", { style: { display: "flex", "justify-content": "space-between", gap: "10px", "flex-wrap": "wrap", "align-items": "center" } },
         h("div", {}, h("b", {}, slot.label), h("br"), status),
         h("div", { class: "btnrow" }, pick,
-          h("button", { class: "btn", type: "button", onclick: () => upload.click() }, "Upload .txt or .md"),
+          h("button", { class: "btn", type: "button", onclick: () => upload.click() }, "Upload a file"),
           h("button", { class: "btn", type: "button", onclick: () => { paste.hidden = !paste.hidden; } }, "Paste text"), upload)),
+      h("div", { class: "linkrow" }, linkIn, load),
       paste);
   });
   const read = h("button", { class: "btn primary", type: "button" }, "Read my files with Claude");
@@ -340,8 +355,8 @@ function viewImport() {
   paper(
     h("h1", {}, "Import an existing campaign"),
     h("p", { class: "lead" }, "Bring the character sheet and campaign log you already keep. Claude reads them to set up your character, and the GM picks the story up where your log ends."),
-    app.store.kind === "drive" && !canPick ? h("div", { class: "callout" }, "To pick files straight from Google Drive, go back and add a Google API key (see the guide). You can still upload or paste them. From Google Docs: File → Download → Plain text.") : null,
-    app.store.kind === "drive" && canPick ? h("p", { class: "hint" }, "Files you pick from Drive stay where they are. The GM adds new entries to them after each scene and never replaces what you wrote.") : null,
+    h("div", { class: "callout" }, h("b", {}, "Using Google Docs? "), "In each doc click ", h("b", {}, "Share → General access → Anyone with the link"), ", copy the link and paste it below. The page only reads your docs; it never changes them. After each scene the GM's new notes wait under ", h("b", {}, "Campaign memory"), ", ready to copy into your doc. Next session the page reads your docs again."),
+    canPick ? h("p", { class: "hint" }, "Files you pick from Drive stay where they are. The GM adds new entries to them after each scene and never replaces what you wrote.") : null,
     h("div", { class: "list" }, rows),
     err,
     h("div", { class: "btnrow" }, read, h("button", { class: "btn", type: "button", onclick: () => viewCampaigns() }, "Back")),
@@ -415,6 +430,8 @@ async function createCampaign(f, checked, imported, pre) {
     memoryQueue: [],
     chat: { messages: [], held: [] },
     protectedDocs: imported ? Object.keys(imported).filter((k) => imported[k]?.text) : [],
+    sources: Object.fromEntries(Object.entries(imported || {}).filter(([, v]) => v?.link && !v.file).map(([k, v]) => [k, v.link])),
+    unsynced: {},
   };
   const docs = {
     campaign_log: imported?.campaign_log?.text || `# ${name}\n\n## Premise\n\n${state.campaign.premise}`,
@@ -437,7 +454,34 @@ async function openCampaign(id) {
       docs[k] = `(Could not read this document: ${e.message})`;
     }
   }
+  await refreshLinkedDocs(id, state, docs);
   await enterGame(id, state, docs, "resume");
+}
+
+/** The player's public docs are the source of truth; GM notes they have not pasted in yet are kept on top. */
+async function refreshLinkedDocs(id, state, docs) {
+  state.unsynced ??= {};
+  for (const [k, url] of Object.entries(state.sources || {})) {
+    let fresh;
+    try { fresh = await fetchPublicDoc(url); } catch { continue; } // offline or unshared: keep the copy saved here
+    const squash = (t) => t.replace(/\s+/g, " ").trim();
+    const freshFlat = squash(fresh);
+    const pending = (state.unsynced[k] || []).filter((n) => !freshFlat.includes(squash(n.text).slice(0, 120)));
+    state.unsynced[k] = pending;
+    docs[k] = pending.length ? `${fresh.trimEnd()}\n\n${pending.map((n) => `${n.heading}\n\n${n.text}`).join("\n\n")}` : fresh;
+    await app.store.writeDoc(id, k, "replace", docs[k], "", state);
+  }
+  await app.store.saveState(id, state);
+}
+
+function unsyncedCount() {
+  return Object.values(app.state?.unsynced || {}).reduce((n, list) => n + list.length, 0);
+}
+
+function renderMemChip() {
+  const n = unsyncedCount();
+  $("memChip").lastChild.textContent = n ? `${n} new note${n > 1 ? "s" : ""} to copy` : "Campaign memory";
+  $("memChip").classList.toggle("warn", n > 0);
 }
 
 /* ================= game ================= */
@@ -461,6 +505,7 @@ async function enterGame(id, state, docs, mode) {
   $("gmModel").textContent = MODELS.find((m) => m.id === settings.model)?.label.split(" (")[0] || settings.model;
   renderAll();
   renderLog();
+  renderMemChip();
   const memory = Object.entries(docs).map(([k, v]) => `<${k}>\n${v}\n</${k}>`).join("\n");
   const prot = state.protectedDocs?.length ? `\n<protected_docs>${state.protectedDocs.join(", ")}</protected_docs>\nThe protected docs are the player's own files: only append to them with write_memory, never replace them.` : "";
   const campaign = `<campaign name="${state.campaign.name.replace(/"/g, "'")}">\n${state.campaign.premise}\n</campaign>`;
@@ -625,7 +670,13 @@ const handlers = {
       const heading = mode === "append" ? `${today()}${title ? ` · ${title}` : ""}` : "";
       try {
         await app.store.writeDoc(app.id, doc, mode, text, heading, app.state);
-        sys(`Saved to ${DOCS[doc]}.`);
+        if (app.state.sources?.[doc]) {
+          app.state.unsynced ??= {};
+          (app.state.unsynced[doc] ??= []).push({ heading, text: text.trim() });
+          renderMemChip();
+          saveSoon();
+          sys(`New note for your ${DOCS[doc]}. Copy it into your Google Doc from “Campaign memory” when you like.`);
+        } else sys(`Saved to ${DOCS[doc]}.`);
         return { saved: true };
       } catch (e) {
         app.state.memoryQueue.push({ doc, mode, text, heading });
@@ -1069,8 +1120,25 @@ function editCharacter() {
 $("memChip").addEventListener("click", async () => {
   const links = app.state.drive?.docLinks;
   const body = h("div", { class: "info" }, h("h3", {}, "Campaign memory"),
-    h("div", { class: "note" }, links ? "The GM read these Google Docs when the session started and writes to them at the end of each scene. You can edit them by hand; changes reach the GM next session." : "Stored in this browser. The GM read them when the session started."));
+    h("div", { class: "note" }, app.state.sources && Object.keys(app.state.sources).length ? "Your linked Google Docs are read again at the start of each session. Paste the GM's new notes at the end of each doc; notes you have not pasted yet are kept here and still reach the GM." : links ? "The GM read these Google Docs when the session started and writes to them at the end of each scene. You can edit them by hand; changes reach the GM next session." : "Stored in this browser. The GM read them when the session started."));
   for (const [k, title] of Object.entries(DOCS)) {
+    const src = app.state.sources?.[k];
+    if (src) {
+      const notes = app.state.unsynced?.[k] || [];
+      const text = notes.map((n) => `${n.heading}\n\n${n.text}`).join("\n\n");
+      const copy = h("button", { class: "btn primary", type: "button", disabled: !notes.length }, "Copy new notes");
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(text); copy.textContent = "Copied. Paste at the end of your doc"; } catch { copy.textContent = "Select the text above and copy it"; }
+      });
+      const done = h("button", { class: "btn", type: "button", disabled: !notes.length, onclick: () => {
+        app.state.unsynced[k] = [];
+        renderMemChip(); saveSoon(); closeSheet();
+      } }, "I pasted them");
+      body.append(h("div", { class: "zone-label" }, `Your ${title}`),
+        notes.length ? h("div", { class: "oracle" }, text) : h("div", { class: "note" }, "No new notes. Your doc is up to date."),
+        h("div", { class: "btnrow" }, copy, done, h("a", { class: "btn", href: src, target: "_blank", rel: "noopener noreferrer" }, "Open your doc")));
+      continue;
+    }
     if (links?.[k]) body.append(h("a", { class: "btn", href: links[k], target: "_blank", rel: "noopener noreferrer" }, `Open “${title}” in Google Docs`));
     else {
       let text = "";

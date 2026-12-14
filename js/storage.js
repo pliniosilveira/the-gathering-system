@@ -71,6 +71,29 @@ export class LocalStore {
   async deleteCampaign(id) { const all = this._all(); delete all[id]; this._put(all); }
 }
 
+/* ---------------- public Google Docs (read only, no sign-in) ---------------- */
+
+export function publicDocId(url) {
+  return /docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/.exec(url || "")?.[1] || null;
+}
+
+/** Reads a Google Doc shared as "Anyone with the link" as plain text. Google sends CORS headers for this export. */
+export async function fetchPublicDoc(url) {
+  const id = publicDocId(url);
+  if (!id) throw new Error("That is not a Google Docs link. It should look like docs.google.com/document/d/…");
+  const notShared = "Google did not let the page read this doc. In Google Docs, click Share → General access → “Anyone with the link”, then try again.";
+  let res;
+  try {
+    res = await fetch(`https://docs.google.com/document/d/${id}/export?format=txt`, { credentials: "omit", cache: "no-store" });
+  } catch {
+    throw new Error(notShared); // a private doc redirects to a sign-in page without CORS headers, which fails here
+  }
+  if (!res.ok) throw new Error(res.status === 404 ? "Google says this doc does not exist. Check the link." : notShared);
+  const text = (await res.text()).replace(/^﻿/, "").replace(/\r\n/g, "\n");
+  if (/^\s*<!DOCTYPE html/i.test(text)) throw new Error(notShared);
+  return text;
+}
+
 /* ---------------- Google Drive ---------------- */
 
 export class NeedsGoogleSignIn extends Error {}

@@ -4,7 +4,7 @@ A virtual tabletop for a homebrew role-playing game played with real Magic: The 
 
 - **Claude is the Game Master.** It tells the story, puts places and characters on the table as cards, calls for tests and runs combat.
 - **Your deck is your character.** Tests are settled by revealing two cards from your 20-card Grimoire. No dice.
-- **Google Docs is the campaign's memory.** After each scene the GM writes what happened into documents in your Google Drive, and reads them back at the start of the next session.
+- **Your Google Docs can be the campaign's memory.** Share your character sheet and campaign log by link; the GM reads them at the start of each session and gives you its new notes to paste in.
 - **Card images come from Scryfall.**
 
 **Play:** https://pliniosilveira.github.io/the-gathering-system/
@@ -13,26 +13,47 @@ A virtual tabletop for a homebrew role-playing game played with real Magic: The 
 
 ## What you need
 
-| You need | Why | Cost |
-|---|---|---|
-| A Claude API key | Claude plays the Game Master | Pay per use, roughly $0.03 to $0.06 per GM reply with Opus 5.5, less with Sonnet or Haiku |
-| A Google OAuth Client ID (optional) | Lets the page create and edit the campaign docs in your Google Drive | Free |
-
-Without the Google Client ID you can still play: choose **This browser only**, and the campaign is saved in your browser instead.
+Only a **Claude API key**. Claude plays the Game Master; you pay Anthropic per use, roughly $0.03 to $0.06 per GM reply with Opus 5.5, less with Sonnet or Haiku.
 
 > **API key:** a secret password that lets a program use your Claude account. Anyone who has it can spend your credit.
->
-> **OAuth Client ID:** a public ID that tells Google which app is asking to use your Drive. It is not a secret.
-
-### Get a Claude API key
 
 1. Sign in at [console.anthropic.com](https://console.anthropic.com) and add some credit under **Billing**.
 2. Under **Limits**, set a monthly spend limit you are comfortable with.
 3. Under **API keys**, create a key and paste it into the game.
 
-### Google Drive setup
+Campaigns are saved in your browser. Clearing the site's data erases them, so keep your own docs as the real record (see below).
 
-You do this once, in about 5 minutes. It creates your own small "app" in Google, so the game can reach your Drive only through you.
+## Import an existing campaign
+
+Already playing? On the campaigns screen, click **Import existing campaign** and give the game:
+
+- your **character sheet** (required),
+- your **campaign log** (required),
+- your **world notes** (optional).
+
+**From Google Docs (easiest):** in each doc, click **Share → General access → Anyone with the link**, copy the link and paste it into the game. You can also upload a `.txt`/`.md` file or paste the text.
+
+Claude reads them once (a few cents) and fills in your character: level, mana cost, Power/Toughness, keywords, Grimoire, Reserve, HP and Treasure. **Check every field** before you start: Claude says what it had to guess. Then the GM reads your whole log and picks the story up where it ends.
+
+**How your docs stay up to date**
+
+- The page only *reads* your docs. It never changes them.
+- After each scene the GM writes a short note, and the **Campaign memory** button turns into **"1 new note to copy"**. Open it, click **Copy new notes**, paste at the end of your doc, then click **I pasted them**.
+- Each time you reopen the campaign, the page reads your docs again, so your own edits reach the GM. Notes you have not pasted yet are kept and still reach the GM.
+
+> Anyone with the link can read a doc shared this way. Don't put anything private in it.
+
+## How a session goes
+
+1. **Setup:** paste your key, choose where the memory lives, and create a campaign: a premise for the GM, your Living Card (level, mana cost, Power/Toughness, keywords) and a 20-card Grimoire. The page checks your deck against the rules (budget, card cap, singleton, critical cards) using Scryfall.
+2. **Play:** the GM narrates on the right and places cards on the table. Click a suggested action or type anything. Write in any language: the GM answers in yours.
+3. **Tests:** when the GM calls for one, a tray opens on the table. Reveal the cards, choose which one you narrate, use Effort if you want, and confirm. The result goes back to the GM.
+4. **Your playmat:** play cards from your hand, track HP, Toughness damage, mana and Treasure, take rests, and swap cards with your Reserve. Your table actions are sent to the GM with your next message.
+5. **Memory:** at the end of each scene the GM writes to three docs in your campaign folder: *Campaign log*, *World state* and *Characters*. You can edit them by hand; the GM reads them next session.
+
+## Advanced: let the GM write straight into Google Drive
+
+Optional, only if you want to skip the copy-and-paste step. You do this once, in about 10 minutes. It creates your own small "app" in Google, so the game can reach your Drive only through you. Then open **Advanced** on the first screen and tick **Save campaigns to my Google Drive**.
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project, for example *Gathering System*.
 2. Go to **APIs & Services → Library** and enable three APIs, one at a time: **Google Drive API**, **Google Docs API** and **Google Picker API**.
@@ -50,19 +71,9 @@ You do this once, in about 5 minutes. It creates your own small "app" in Google,
 
 Google will show *"Google hasn't verified this app"*. That is expected for a personal app in testing: click **Continue**. Google sign-in lasts one hour; after that the save indicator turns into **Reconnect Google**.
 
-## Import an existing campaign
+### Pick existing docs from Drive (optional)
 
-Already playing? On the campaigns screen, click **Import existing campaign** and give the game:
-
-- your **character sheet** (required),
-- your **campaign log** (required),
-- your **world notes** (optional).
-
-For each one you can pick it from Google Drive, upload a `.txt` or `.md` file, or paste the text. Claude reads them once (a few cents) and fills in your character: level, mana cost, Power/Toughness, keywords, Grimoire, Reserve, HP and Treasure. **Check every field** before you start: Claude may have guessed where your notes were unclear, and it tells you what it guessed. Then the GM reads your whole log and picks the story up where it ends.
-
-**Your files stay yours.** If you pick them from Google Drive, the GM keeps writing to those same files, but it only adds new entries at the end. It never replaces or reformats what you wrote. Uploaded or pasted files are copied into a new campaign folder instead.
-
-To pick files from Google Drive, the game needs one more thing from your Google Cloud project, a Google API key:
+With the Drive option on, the import screen can also open Google's file picker. The GM then adds its notes straight into those docs, at the end, without touching what you wrote. This needs a Google API key from the same project:
 
 > **Google API key:** a second, public key that lets the page open Google's file picker. It cannot read your files by itself.
 
@@ -72,22 +83,12 @@ To pick files from Google Drive, the game needs one more thing from your Google 
    - API restrictions: **Restrict key**, and tick **Google Picker API**.
 3. Copy the key and paste it into **Google API key** on the game's first screen.
 
-Without the API key you can still import: download each Google Doc with **File → Download → Plain text (.txt)** and upload it, or paste the text.
-
-## How a session goes
-
-1. **Setup:** paste your key, choose where the memory lives, and create a campaign: a premise for the GM, your Living Card (level, mana cost, Power/Toughness, keywords) and a 20-card Grimoire. The page checks your deck against the rules (budget, card cap, singleton, critical cards) using Scryfall.
-2. **Play:** the GM narrates on the right and places cards on the table. Click a suggested action or type anything. Write in any language: the GM answers in yours.
-3. **Tests:** when the GM calls for one, a tray opens on the table. Reveal the cards, choose which one you narrate, use Effort if you want, and confirm. The result goes back to the GM.
-4. **Your playmat:** play cards from your hand, track HP, Toughness damage, mana and Treasure, take rests, and swap cards with your Reserve. Your table actions are sent to the GM with your next message.
-5. **Memory:** at the end of each scene the GM writes to three docs in your campaign folder: *Campaign log*, *World state* and *Characters*. You can edit them by hand; the GM reads them next session.
-
 ## Privacy and security
 
-- The page has no server. It runs in your browser and talks directly to Anthropic (the GM), Google Drive (the memory) and Scryfall (card data).
+- The page has no server. It runs in your browser and talks directly to Anthropic (the GM), Google Docs (your shared docs) and Scryfall (card data).
 - Your Claude key stays in your browser. It is sent only to `api.anthropic.com`. Unless you tick **Remember**, it is forgotten when you close the tab. A Content Security Policy blocks the page from talking to any other server.
 - Use a key with a spend limit, and do not use this page on a shared computer with **Remember** ticked.
-- Google access uses the `drive.file` scope: the game sees only the folders and docs it created, plus the files you pick yourself in Google's file picker.
+- Shared-link docs are read with no Google sign-in. With the advanced Drive option, access uses the `drive.file` scope: the game sees only the folders and docs it created, plus files you pick yourself.
 
 ## How it works
 
