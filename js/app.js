@@ -229,7 +229,7 @@ function viewNew(pre = SAMPLE, imported = null) {
   const levelHint = h("span", { class: "hint" });
   const syncLevel = () => {
     const i = R.levelInfo(Number(f.level.value));
-    levelHint.textContent = `Level ${f.level.value}: mana cost adds up to ${f.level.value}, Power + Toughness = ${i.body}, up to ${i.keywords} keyword(s), Grimoire budget ${i.budget}, no card above CMC ${i.cap}.`;
+    levelHint.textContent = `Level ${f.level.value}: mana cost adds up to ${f.level.value}, up to ${i.keywords} keyword(s), Grimoire budget ${i.budget}, no card above CMC ${i.cap}.`;
   };
   f.level.addEventListener("change", syncLevel);
   syncLevel();
@@ -342,6 +342,13 @@ function viewImport() {
     try {
       const extract = new URLSearchParams(location.search).has("fake-gm") ? (await import("../test/fake-gm.js")).fakeExtract : extractCharacter;
       const x = await extract({ apiKey: apiKey(), model: settings.model, characterText: picked.characters.text, logText: picked.campaign_log.text });
+      // The Living Card is the character itself, never a Grimoire card, even if the notes list it with the deck.
+      const self = new Set([x.name, x.art_card].filter(Boolean).map((n) => n.trim().toLowerCase()));
+      const dropped = x.grimoire.filter((n) => self.has(n.trim().toLowerCase()));
+      if (x.grimoire.length > 20 && dropped.length) {
+        x.grimoire = x.grimoire.filter((n) => !self.has(n.trim().toLowerCase()));
+        x.notes = `${x.notes ? x.notes + " " : ""}Removed ${dropped.join(", ")} from the Grimoire: that is your Living Card, which stays out of the deck.`;
+      }
       viewNew({
         campaign: x.campaign_name, premise: x.story_so_far, name: x.name, level: x.level, cost: x.mana_cost, power: x.power, toughness: x.toughness,
         keywords: x.keywords.join(", "), art: x.art_card, grimoire: x.grimoire.join("\n"), reserve: x.reserve.join("\n"),

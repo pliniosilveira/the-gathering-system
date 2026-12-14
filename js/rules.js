@@ -23,7 +23,6 @@ export function cardValue(card) {
 export function levelInfo(level) {
   return {
     innate: level,
-    body: 2 * level + 1,
     keywords: 1 + Math.floor((level - 1) / 2),
     budget: 35 + 5 * level,
     cap: level + 3,
@@ -74,7 +73,6 @@ export function validateCharacter(ch) {
   const info = levelInfo(level || 1);
   const p = Number(ch.power), t = Number(ch.toughness);
   if (!(p >= 0 && t >= 1)) errors.push("Power must be 0 or more and Toughness at least 1.");
-  else if (p + t !== info.body) errors.push(`Power + Toughness must be ${info.body} at Level ${level} (now ${p + t}).`);
   const keywords = (ch.keywords || []).filter(Boolean);
   if (keywords.length > info.keywords) errors.push(`At Level ${level} you may have ${info.keywords} keyword(s), not ${keywords.length}.`);
   return errors;

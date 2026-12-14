@@ -30,7 +30,7 @@ Toughness (T): Your first line of defense in combat. Damage marked on Toughness 
 
 Hit Points (HP): You have 20 HP at most. They are your real vitality. At 0 HP your character dies for good.
 
-Body Budget: Power + Toughness = 2 × Level + 1. A Level 1 character has 3 points, as a 2/1 or a 1/2. You have 1 keyword ability at Level 1 and gain one more at Levels 3, 5 and 7.
+Keywords: You have 1 keyword ability at Level 1 and gain one more at Levels 3, 5 and 7.
 
 The Living Card stays out of tests: In Destiny Tests your Living Card adds nothing. Your identity already shows in the colors and mana costs of the 20 cards in your Grimoire.
 
@@ -38,16 +38,16 @@ Commander status: Only protagonists, permanent core allies and major villains or
 
 ### What each level gives you
 
-| Level | Innate mana per turn | Power + Toughness | Keywords | Grimoire Mana Budget | Highest CMC per card |
-|---|---|---|---|---|---|
-| 1 | 1 | 3 | 1 | 40 | 4 |
-| 2 | 2 | 5 | 1 | 45 | 5 |
-| 3 | 3 | 7 | 2 | 50 | 6 |
-| 4 | 4 | 9 | 2 | 55 | 7 |
-| 5 | 5 | 11 | 3 | 60 | 8 |
-| 6 | 6 | 13 | 3 | 65 | 9 |
-| 7 | 7 | 15 | 4 | 70 | 10 |
-| 8 | 8 | 17 | 4 | 75 | 11 |
+| Level | Innate mana per turn | Keywords | Grimoire Mana Budget | Highest CMC per card |
+|---|---|---|---|---|
+| 1 | 1 | 1 | 40 | 4 |
+| 2 | 2 | 1 | 45 | 5 |
+| 3 | 3 | 2 | 50 | 6 |
+| 4 | 4 | 2 | 55 | 7 |
+| 5 | 5 | 3 | 60 | 8 |
+| 6 | 6 | 3 | 65 | 9 |
+| 7 | 7 | 4 | 70 | 10 |
+| 8 | 8 | 4 | 75 | 11 |
 
 The Mana Budget and the per-card cap are explained in Section 4.
 
@@ -330,5 +330,5 @@ Treasure tokens: Money is counted in Treasure tokens. They buy items and service
 
 Loot in cards and lands: Defeating enemies, exploring dungeons, discovering new places and trading with merchants earn you new cards for your Reserve: equipment, spells, allies, and the lands of the places you visit. You can move them into your 20-card Grimoire at a rest, within your Mana Budget and Card Cap.
 
-Leveling up: At important story milestones your character gains +1 mana in their cost. This raises your innate mana, your Body Budget, your Mana Budget and your Card Cap (table in Section 1).
+Leveling up: At important story milestones your character gains +1 mana in their cost. This raises your innate mana, your Mana Budget and your Card Cap (table in Section 1).
 

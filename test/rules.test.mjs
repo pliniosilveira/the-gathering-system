@@ -173,7 +173,8 @@ test("grimoire validation", () => {
 test("character validation", () => {
   assert.deepEqual(R.validateCharacter({ name: "Varra", level: 2, cost: "{R}{G}", power: 3, toughness: 2, keywords: ["Haste"] }), []);
   const errs = R.validateCharacter({ name: "X", level: 2, cost: "{R}", power: 3, toughness: 3, keywords: ["Haste", "Trample"] });
-  assert.equal(errs.length, 3);
+  assert.equal(errs.length, 2); // cost and keywords; any Power/Toughness split is allowed
+  assert.deepEqual(R.validateCharacter({ name: "Y", level: 1, cost: "{G}", power: 1, toughness: 1, keywords: [] }), []);
 });
 
 test("DC rows", () => {

@@ -312,7 +312,7 @@ const CHARACTER_SCHEMA = {
     toughness: { type: "integer" },
     keywords: { type: "array", items: { type: "string" } },
     art_card: { type: "string", description: "Exact English name of a real Magic card used as the character's picture, if any, else empty." },
-    grimoire: { type: "array", items: { type: "string" }, description: "Exact English card names, one entry per copy." },
+    grimoire: { type: "array", items: { type: "string" }, description: "The 20-card deck: exact English card names, one entry per copy. Never include the Living Card (the character itself, or the card used for its art): it lives in the Command Zone, not the deck." },
     reserve: { type: "array", items: { type: "string" } },
     hp: { type: "integer", description: "Current HP, 20 if unknown." },
     treasure: { type: "integer" },
@@ -330,7 +330,7 @@ export async function extractCharacter({ apiKey, model, characterText, logText }
     max_tokens: 8000,
     thinking: { type: "adaptive" },
     output_config: { effort: "low", format: { type: "json_schema", schema: CHARACTER_SCHEMA } },
-    system: "You read a player's notes from a tabletop RPG played with Magic: The Gathering cards and fill in their character for a virtual table. Copy what the notes say; translate card names to their exact English Magic card names. When a value is missing, use the default described in the schema and say so in notes. Do not invent cards the notes do not mention.",
+    system: "You read a player's notes from a tabletop RPG played with Magic: The Gathering cards and fill in their character for a virtual table. The character is a Living Card in the Command Zone and is never one of the 20 Grimoire cards. Copy what the notes say; translate card names to their exact English Magic card names. When a value is missing, use the default described in the schema and say so in notes. Do not invent cards the notes do not mention.",
     messages: [{ role: "user", content: `<character_sheet>\n${characterText}\n</character_sheet>\n<campaign_log>\n${logText.slice(-30000)}\n</campaign_log>` }],
   });
   if (msg.stop_reason === "refusal") throw new Error("Claude declined to read these files.");
