@@ -201,3 +201,9 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .linkrow input { flex: 1; min-width: 0; }
 details.advanced { margin: 10px 0 4px; border: 1px dashed var(--brass-dim, #8a7444); border-radius: 8px; padding: 8px 12px; }
 details.advanced summary { cursor: pointer; font-weight: 600; }
+
+/* pile viewer */
+.pile-view { max-width: min(980px, 92vw); }
+.pilegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; max-height: 52vh; overflow: auto; padding: 4px; }
+.pilegrid .card { width: 100%; cursor: pointer; }
+.pile-detail { margin-top: 10px; min-height: 2em; }

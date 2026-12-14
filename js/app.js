@@ -954,7 +954,7 @@ function renderMat() {
   zones.push(z);
   // piles
   [z, c] = zone("Grimoire", `${p.grimoire.length} cards`);
-  c.append(h("div", { class: "card deckback", title: "Your Grimoire, face down" }, h("span", {}, p.grimoire.length)));
+  c.append(h("button", { class: "card deckback", type: "button", title: "See every card in your Grimoire. It is shuffled when you close the view.", disabled: !!app.test, onclick: () => pile("Grimoire", p.grimoire, { shuffle: true, note: "Sorted by name, not by deck order. Your Grimoire is shuffled when you close this." }) }, h("span", {}, p.grimoire.length)));
   zones.push(z);
   [z, c] = zone("Graveyard", `${p.graveyard.length}`);
   c.append(p.graveyard.length ? cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard) }) : h("div", { class: "empty-slot" }, "Empty"));
@@ -1018,8 +1018,12 @@ $("modeChip").addEventListener("click", () => {
 /* ---------- dialogs ---------- */
 
 const veil = $("veil"), sheet = $("sheet");
-function openSheet(...kids) { sheet.replaceChildren(...kids); veil.hidden = false; sheet.querySelector("button, input, select, textarea, a")?.focus(); }
-function closeSheet() { veil.hidden = true; sheet.replaceChildren(); }
+let onSheetClose = null;
+function openSheet(...kids) { onSheetClose = null; sheet.replaceChildren(...kids); veil.hidden = false; sheet.querySelector("button, input, select, textarea, a")?.focus(); }
+function closeSheet() {
+  veil.hidden = true; sheet.replaceChildren();
+  const fn = onSheetClose; onSheetClose = null; fn?.();
+}
 veil.addEventListener("click", (e) => { if (e.target === veil) closeSheet(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !veil.hidden) closeSheet(); });
 function act(label, fn, cls = "btn") { return h("button", { class: cls, type: "button", onclick: () => { fn(); closeSheet(); renderAll(); saveSoon(); } }, label); }
@@ -1068,10 +1072,24 @@ function inspectTable(id) {
   openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM tracks enemies; change them by hand only to fix a mistake."), row));
 }
 
-function pile(title, names) {
-  openSheet(h("div", { class: "info" }, h("h3", {}, `${title} · ${names.length}`),
-    h("div", { class: "pile" }, names.length ? names.map((n) => h("div", { class: "rowline" }, h("span", {}, n), h("span", { class: "note" }, `CMC ${R.cardValue(getCard(n))}`))) : h("div", { class: "note" }, "Empty.")),
-    h("div", { class: "btnrow" }, act("Close", () => {}))));
+/** Shows every card in a pile. With shuffle, the cards are listed by name (not deck order) and the pile is shuffled on close. */
+function pile(title, names, { shuffle = false, note = "" } = {}) {
+  const list = shuffle ? [...names].sort((a, b) => a.localeCompare(b)) : [...names].reverse(); // newest first for open piles
+  const detail = h("div", { class: "info pile-detail" }, h("div", { class: "note" }, "Click a card to read it."));
+  const show = (n) => detail.replaceChildren(...cardInfo(n));
+  const grid = h("div", { class: "pilegrid" }, list.map((n) => cardEl(n, { onclick: () => show(n) })));
+  openSheet(h("div", { class: "info pile-view" },
+    h("h3", {}, `${title} · ${names.length}`),
+    note ? h("div", { class: "note" }, note) : null,
+    names.length ? grid : h("div", { class: "note" }, "Empty."),
+    detail,
+    h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: closeSheet }, shuffle ? "Close and shuffle" : "Close"))));
+  if (shuffle) onSheetClose = () => {
+    R.shuffle(names);
+    event(`Looked through my ${title} and shuffled it.`);
+    sys(`${title} shuffled.`);
+    renderAll(); saveSoon();
+  };
 }
 
 function editGrimoire() {
