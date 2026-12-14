@@ -1,4 +1,4 @@
-# Grimoire Table
+# The Gathering System
 
 A mock virtual tabletop for a homebrew role-playing game that is played with real Magic: The Gathering cards.
 
@@ -32,6 +32,6 @@ Then open `http://localhost:4173`.
 
 ## Notice
 
-Grimoire Table is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+The Gathering System is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
 
 Card images and card data are provided by Scryfall. This project is not produced by or endorsed by Scryfall.
