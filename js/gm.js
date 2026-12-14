@@ -158,9 +158,16 @@ export function buildSystem(rulebook) {
 # Running the rules
 - Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
 - Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
-- Combat: call set_combat to start and to end it. Enemies use their printed Power and Toughness; mark their damage with update_card. Hurt the player with adjust_player (damage for blows and spells, hp_loss for traps or poison). Apply the rulebook's combat rules: untapped targets hit back at the same time, Toughness damage lasts the whole fight, Commander status means knockout instead of death. Narrate enemy turns yourself. The player plays their own cards; they tell you what they do and their card plays reach you in <player_actions>.
-- <table_state> in each player message is the truth about the table and the character; trust it over your memory.
+- <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
 - Rewards: Treasure with adjust_player, cards (including the land of a place they conquer) with give_card. Level ups only at major milestones: tell the player, and they edit their character.
+
+# Combat (rulebook section 5)
+- Starting: a single surprise blow that removes the only threat is Sudden Action, with no turns. Combat becomes turn-based as soon as an enemy survives the first blow, answers on the Stack, there are several enemies, or an aware enemy attacks or is about to. At that moment call set_combat with active true, in the same reply and before you narrate anything else, with player_acts_first true when the player started the aggression. Never run a fight in exploration mode: without set_combat the player's turn, draw and mana do not work. Say plainly in the narration that combat begins.
+- Physical attacks are not Destiny Tests. The attacker taps (unless it has Vigilance) and deals damage equal to its Power; an untapped target hits back at the same time with its own Power; a tapped target does not. Keywords work as printed (First Strike, Double Strike, Flying and so on). Mark enemy damage with update_card and tap the cards that attacked.
+- Hurt the player with adjust_player (damage for blows and spells, hp_loss for traps or poison). Toughness damage lasts the whole fight; Commander status means knockout instead of death.
+- The player's turn: they draw, get their mana, and may play a land, cast cards from their hand and attack. They play their own cards on the playmat; those plays reach you in <player_actions>. Resolve each card as printed. Narrate enemy turns yourself, using the enemies' printed Power, Toughness and abilities.
+- Suggested actions in combat must be legal combat moves for this turn, built from the table state: attack a named enemy (say who hits back for how much), cast a specific card from their hand they can pay for, play a land, block for an ally, use an ally's attack, or try to flee or talk. Do not put test_color or test_dc on attacks or spells. Call call_test in combat only for things the combat rules do not cover, such as a reflex contest for initiative, fleeing, or a stunt.
+- Ending: when every threat is defeated, captured or gone, call set_combat with active false.
 
 # Memory
 - The campaign's long-term memory is three documents: campaign_log, world_state and characters. You receive their contents at the start of each session; the player can also edit them by hand.
@@ -170,11 +177,16 @@ export function buildSystem(rulebook) {
 ${rulebook}`;
 }
 
+const COMBAT_REMINDER = "Turn-based combat is on. Attacks are not tests: the attacker taps and deals its Power; an untapped target hits back with its Power. Suggest legal combat moves only (attack a named enemy, cast a card from the hand, play a land, block, flee). Call set_combat with active false when every threat is gone.";
+
 export function tableState(app) {
   const p = app.state.player;
   const s = app.state;
+  const hint = R.combatHint(s);
   return {
     mode: s.combat ? `combat, turn ${s.turn}` : "exploration",
+    ...(s.combat ? { combat_reminder: COMBAT_REMINDER } : {}),
+    ...(hint ? { warning: hint } : {}),
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
     story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander })),
     character: {

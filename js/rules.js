@@ -445,3 +445,18 @@ export function endCombat(p, getCard, rng = Math.random) {
   shuffle(p.grimoire, rng);
   return { returned };
 }
+
+/* ---------------- combat awareness for the GM ---------------- */
+
+/** Enemies on the story table that have taken damage and are still standing. */
+export function woundedStanding(table) {
+  return table.filter((t) => t.dmg > 0 && (t.toughness == null || t.dmg < t.toughness));
+}
+
+/** A nudge for the GM when a fight is going on while combat mode is off, or null. */
+export function combatHint(state) {
+  if (state.combat) return null;
+  const w = woundedStanding(state.table);
+  if (!w.length) return null;
+  return `Combat mode is off, but ${w.map((t) => `${t.name} (${t.id})`).join(", ")} took damage and is still standing. If the fight goes on, call set_combat with active true now; otherwise remove or calm the enemy.`;
+}

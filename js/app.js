@@ -626,7 +626,8 @@ const handlers = {
       if (i.caption) t.caption = i.caption;
       renderAll();
       const out = t.toughness != null && t.dmg >= t.toughness;
-      return { id: t.id, damage: t.dmg, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing" };
+      const hint = i.damage ? R.combatHint(s) : null;
+      return { id: t.id, damage: t.dmg, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
     },
     call_test(i) {
       return new Promise((resolve) => {
@@ -640,7 +641,7 @@ const handlers = {
       if (active) {
         s.combat = true; s.turn = 0; s.playerFirst = !!player_acts_first;
         R.startCombat(p);
-        sys(`Combat begins. ${s.playerFirst ? "You act first: you skip the draw on your first turn." : "The enemy acts first."} Press “Begin turn 1” when your turn comes.`);
+        banner(`⚔ Combat begins. ${s.playerFirst ? "You act first: you skip the draw on your first turn." : "The enemy acts first."} Press “Begin turn 1” on your playmat when your turn comes.`);
         renderAll();
         return { combat: true };
       }
@@ -660,7 +661,8 @@ const handlers = {
       if (i.treasure) bits.push(`${i.treasure > 0 ? "+" : ""}${i.treasure} Treasure`);
       sys(`${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.${out.knockedOut ? " You are knocked out!" : ""}${out.equipmentFell?.length ? ` ${out.equipmentFell.join(", ")} fell off.` : ""}${p.hp === 0 ? " Your HP reached 0." : ""}`);
       renderMat();
-      return { hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, treasure: p.treasure, ...out };
+      const hint = i.damage && !app.state.combat ? "Combat mode is off. If this blow is part of a fight, call set_combat with active true now." : null;
+      return { hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, treasure: p.treasure, ...out, ...(hint ? { warning: hint } : {}) };
     },
     async give_card({ card_name, reason }) {
       const c = await resolveCard(card_name);
@@ -705,7 +707,7 @@ function endCombatNow() {
   s.combat = false; s.turn = 0;
   const r = R.endCombat(p, getCard);
   for (const t of s.table) t.tapped = false;
-  sys(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
+  banner(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
   renderAll();
   return { cards_returned_from_hand: r.returned };
 }
@@ -720,6 +722,8 @@ function logPush(entry) {
   saveSoon();
 }
 function sys(text) { if (app.state) logPush({ who: "sys", text }); }
+/** A combat start or end line, drawn louder than other system lines. */
+function banner(text) { if (app.state) logPush({ who: "sys combat", text }); }
 
 function withCardRefs(text) {
   const out = [];
@@ -1049,7 +1053,7 @@ $("btnDeck").addEventListener("click", editGrimoire);
 $("btnChar").addEventListener("click", editCharacter);
 $("modeChip").addEventListener("click", () => {
   if (app.state.combat) { endCombatNow(); event("Ended combat by hand."); }
-  else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); event("Started combat by hand."); renderAll(); }
+  else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); banner("⚔ Combat begins (started by hand). Press “Begin turn 1” on your playmat when your turn comes."); event("Started combat by hand."); renderAll(); }
 });
 
 /* ---------- dialogs ---------- */

@@ -210,3 +210,12 @@ test("attachments boost Power/Toughness; Equipment falls off on knockout", () =>
   assert.ok(p.battlefield.includes("Bonesplitter") && p.battlefield.includes("Leonin Scimitar"));
   assert.equal(R.powerOf(p), p.power + 2);
 });
+
+test("combatHint nudges the GM when a wounded enemy stands outside combat", () => {
+  const wolf = { id: "t2", name: "Young Wolf", toughness: 1, dmg: 0 };
+  const kessig = { id: "t1", name: "Kessig Wolf", toughness: 1, dmg: 1 };
+  assert.equal(R.combatHint({ combat: false, table: [wolf, kessig] }), null, "a defeated enemy alone is not a fight");
+  const bear = { id: "t3", name: "Grizzly Bears", toughness: 2, dmg: 1 };
+  assert.match(R.combatHint({ combat: false, table: [wolf, bear] }), /Grizzly Bears \(t3\).*set_combat/);
+  assert.equal(R.combatHint({ combat: true, table: [bear] }), null, "no nudge once combat is on");
+});
