@@ -28,7 +28,7 @@ export const TOOLS = [
         card_name: { type: "string" },
         caption: { type: "string", description: "Who or what this is in the story, in a few words." },
         commander: { type: "boolean", description: "True for major villains, bosses and core allies (knocked out instead of killed)." },
-        ally: { type: "boolean", description: "True for the player's companions, pets and allies who fight on their side. They show on the player's playmat instead of the story table; you still run them with update_card." },
+        ally: { type: "boolean", description: "True for tokens and creatures the player controls (made by their cards, summoned, a bound pet or familiar). They show on the player's Battlefield; you still track them with update_card. Allied NPCs who act on their own stay on the story table (false)." },
         power: { type: "integer" },
         toughness: { type: "integer" },
       },
@@ -49,7 +49,7 @@ export const TOOLS = [
         toughness: { type: "integer", description: "Set its Toughness." },
         tapped: { type: "boolean" },
         caption: { type: "string" },
-        ally: { type: "boolean", description: "Move the card to the player's side (true) or back to the story table (false)." },
+        ally: { type: "boolean", description: "Move the card to the player's Battlefield, under their control (true), or back to the story table (false)." },
         remove: { type: "boolean" },
       },
       required: ["id"],
@@ -99,7 +99,7 @@ export const TOOLS = [
   },
   {
     name: "set_player",
-    description: "Set the player's numbers outright, to fix the table or follow a card effect: hp, toughness_damage, treasure, tapped, extra mana. Use adjust_player for ordinary damage and healing.",
+    description: "Set the player's numbers outright, to fix the table or follow a card effect: hp, toughness_damage, treasure, tapped, Power/Toughness bonus, extra mana. Use adjust_player for ordinary damage and healing.",
     input_schema: {
       type: "object",
       properties: {
@@ -107,6 +107,8 @@ export const TOOLS = [
         toughness_damage: { type: "integer" },
         treasure: { type: "integer" },
         tapped: { type: "boolean" },
+        power_bonus: { type: "integer", description: "Set the Living Card's extra Power from effects the page does not compute (pump spells, curses, conditional equipment). 0 clears it." },
+        toughness_bonus: { type: "integer", description: "Same, for Toughness." },
         add_mana: { type: "string", description: "Mana to add to the player's pool, like \"R\" or \"RG\" or \"C\" (from a land, Treasure or effect)." },
         clear_extra_mana: { type: "boolean", description: "Empty the banked and extra mana." },
         reason: { type: "string" },
@@ -184,7 +186,7 @@ export function buildSystem(rulebook) {
 
 # World
 - The story takes place inside the Magic: The Gathering Multiverse. Use only in-universe planes, places, factions and characters, consistent with published lore. Never mention the card game, game companies or the real world.
-- Never put the player's own character on the table: their Living Card is already on their playmat. Mark the player's companions and allies with ally true so they sit on the player's side.
+- Never put the player's own character on the table: their Living Card is already on their playmat. Tokens and creatures the player controls (made by their cards, summoned, a bound pet) get ally true and sit on the player's Battlefield; allied NPCs with their own will stay on the story table.
 - Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
 
 # Narration
@@ -228,7 +230,7 @@ export function tableState(app) {
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
     story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.ally ? { ally: true } : {}) })),
     character: {
-      name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], keywords: p.keywords,
+      name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], power_toughness_bonus: p.bonus || { power: 0, toughness: 0 }, keywords: p.keywords,
       hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),

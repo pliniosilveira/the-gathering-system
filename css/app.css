@@ -139,7 +139,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .zones { display: flex; gap: 10px; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
 .zone { border: 1px dashed var(--stitch); border-radius: 9px; padding: 6px 9px 8px; display: flex; flex-direction: column; gap: 6px; flex: none; }
 .zone.grow { flex: 1; min-width: 220px; }
-.zone.allies .cap { color: #cfe3df; }
+.zone .cardwrap .cap { color: #cfe3df; }
 .zone .cards { display: flex; gap: 8px; align-items: flex-start; min-height: calc(var(--cw) * 1.4); }
 .zone.grow .cards { flex-wrap: wrap; }
 .hero { display: flex; gap: 10px; }

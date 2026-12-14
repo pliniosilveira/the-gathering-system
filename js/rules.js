@@ -305,15 +305,32 @@ export function finishTest(p, test, getCard, rng = Math.random) {
 /* ---------------- damage, rests, combat ---------------- */
 
 /** Body and Soul: damage goes to Toughness first; the blow that empties it knocks out and spills the excess to HP. */
+/** Colors among the permanents the player controls: the Living Card, attachments and non-land cards on the battlefield. */
+export function colorsInPlay(p, getCard) {
+  const set = new Set(p.colors || []);
+  for (const n of [...(p.attached || []), ...(p.battlefield || [])]) {
+    const c = getCard(n);
+    if (c && !c.land) for (const k of c.colors || []) set.add(k);
+  }
+  return set.size;
+}
+
 /**
  * Power/Toughness bonuses printed on attached cards ("Equipped creature gets +2/+0").
- * Conditional bonuses ("for each", "as long as") are left to the GM and listed in `unsure`.
+ * "For each color among permanents you control" is counted when the player is given; other
+ * conditional bonuses ("for each artifact", "as long as") are left to the GM and listed in `unsure`.
  */
-export function attachmentBoost(names, getCard) {
+export function attachmentBoost(names, getCard, p = null) {
   const out = { power: 0, toughness: 0, unsure: [] };
   for (const n of names || []) {
     const text = getCard(n)?.text || "";
     for (const m of text.matchAll(/(?:equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)([^.\n]*)/gi)) {
+      if (p && /^\s*for each color among permanents you control\s*$/i.test(m[3])) {
+        const k = colorsInPlay(p, getCard);
+        out.power += Number(m[1]) * k;
+        out.toughness += Number(m[2]) * k;
+        continue;
+      }
       if (/for each|as long as|where X|if /i.test(m[3])) { out.unsure.push(n); continue; }
       out.power += Number(m[1]);
       out.toughness += Number(m[2]);
@@ -324,12 +341,13 @@ export function attachmentBoost(names, getCard) {
 
 /** Recomputes the cached boost; call after attachments change. */
 export function refreshBoost(p, getCard) {
-  p.boost = attachmentBoost(p.attached, getCard);
+  p.boost = attachmentBoost(p.attached, getCard, p);
   return p.boost;
 }
 
-export const powerOf = (p) => Math.max(0, p.power + (p.boost?.power || 0));
-export const toughnessOf = (p) => Math.max(1, p.toughness + (p.boost?.toughness || 0));
+// bonus: a Power/Toughness change set by hand or by the GM (a pump spell, a curse, anything the page does not compute).
+export const powerOf = (p) => Math.max(0, p.power + (p.boost?.power || 0) + (p.bonus?.power || 0));
+export const toughnessOf = (p) => Math.max(1, p.toughness + (p.boost?.toughness || 0) + (p.bonus?.toughness || 0));
 
 export function applyDamage(p, amount, getCard = null) {
   const n = Math.max(0, Math.floor(amount));

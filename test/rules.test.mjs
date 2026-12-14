@@ -266,3 +266,23 @@ test("isLivingCard spots the player's own card by art or name", () => {
   assert.equal(R.isLivingCard(p, "Dragon Hatchling"), false);
   assert.equal(R.isLivingCard({ name: "", art: "" }, ""), false);
 });
+
+test("Conqueror's Flail counts colors among permanents; a manual bonus adds on top", () => {
+  const cards = {
+    "Conqueror's Flail": { cmc: 2, colors: [], equipment: true, type: "Artifact — Equipment", text: "Equipped creature gets +1/+1 for each color among permanents you control.\nEquip {2}" },
+    Rancor: { cmc: 1, colors: ["G"], type: "Enchantment — Aura", text: "Enchanted creature gets +2/+0 and has trample." },
+  };
+  const gc = (n) => (cards[n] ? { name: n, ...cards[n] } : getCard(n));
+  const p = player(["Mountain"]); // Living Card is {R}{G}
+  p.power = 2; p.toughness = 2;
+  p.attached = ["Conqueror's Flail"];
+  p.battlefield = ["Forest"]; // lands are colorless permanents
+  R.refreshBoost(p, gc);
+  assert.deepEqual([R.powerOf(p), R.toughnessOf(p)], [4, 4]);
+  p.colors = ["R"];
+  p.battlefield = ["Bolt Bend"]; // a red permanent adds nothing new
+  R.refreshBoost(p, gc);
+  assert.deepEqual([R.powerOf(p), R.toughnessOf(p)], [3, 3]);
+  p.bonus = { power: 1, toughness: -1 };
+  assert.deepEqual([R.powerOf(p), R.toughnessOf(p)], [4, 2]);
+});

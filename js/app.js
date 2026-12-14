@@ -690,12 +690,17 @@ const handlers = {
       if (Number.isInteger(i.toughness_damage)) { p.dmg = Math.max(0, i.toughness_damage); bits.push(`Toughness damage ${p.dmg}`); }
       if (Number.isInteger(i.treasure)) { p.treasure = Math.max(0, i.treasure); bits.push(`Treasure ${p.treasure}`); }
       if (typeof i.tapped === "boolean") { p.tapped = i.tapped; bits.push(i.tapped ? "tapped" : "untapped"); }
+      if (Number.isInteger(i.power_bonus) || Number.isInteger(i.toughness_bonus)) {
+        p.bonus = { power: Number.isInteger(i.power_bonus) ? i.power_bonus : p.bonus?.power || 0, toughness: Number.isInteger(i.toughness_bonus) ? i.toughness_bonus : p.bonus?.toughness || 0 };
+        bits.push(`Power/Toughness bonus ${sign(p.bonus.power)}/${sign(p.bonus.toughness)}`);
+      }
       if (i.clear_extra_mana) { p.bank = []; bits.push("extra mana emptied"); }
       const mana = String(i.add_mana || "").toUpperCase().replace(/[^WUBRGC]/g, "").split("").filter(Boolean);
       if (mana.length) { p.bank.push(...mana); bits.push(`+${mana.map((m) => `{${m}}`).join("")} mana`); }
       if (bits.length) sys(`The GM set ${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.`);
       renderMat();
-      return { hp: p.hp, toughness_damage: p.dmg, treasure: p.treasure, tapped: p.tapped, extra_mana: p.bank.join("") };
+      R.refreshBoost(p, getCard);
+      return { hp: p.hp, toughness_damage: p.dmg, treasure: p.treasure, tapped: p.tapped, extra_mana: p.bank.join(""), power: R.powerOf(p), toughness: R.toughnessOf(p) };
     },
     async give_card({ card_name, reason }) {
       const c = await resolveCard(card_name);
@@ -830,8 +835,12 @@ function costPips(cost) {
 function livingPT(p) {
   const pw = R.powerOf(p), tg = R.toughnessOf(p);
   const boosted = pw !== p.power || tg !== p.toughness;
-  return h("span", { class: `c-pt${boosted ? " boosted" : ""}`, title: boosted ? `Base ${p.power}/${p.toughness}, with attachments ${pw}/${tg}` : null }, `${pw}/${tg}`);
+  const parts = [`Base ${p.power}/${p.toughness}`];
+  if (p.boost?.power || p.boost?.toughness) parts.push(`attachments ${sign(p.boost.power)}/${sign(p.boost.toughness)}`);
+  if (p.bonus?.power || p.bonus?.toughness) parts.push(`bonus ${sign(p.bonus.power || 0)}/${sign(p.bonus.toughness || 0)}`);
+  return h("span", { class: `c-pt${boosted ? " boosted" : ""}`, title: boosted ? `${parts.join(", ")}: ${pw}/${tg}` : null }, `${pw}/${tg}`);
 }
+function sign(n) { return n >= 0 ? `+${n}` : String(n); }
 
 function cardEl(name, { onclick, label, living } = {}) {
   const c = getCard(name);
@@ -863,7 +872,7 @@ function renderCast() {
   const others = s.table.filter((t) => !t.ally);
   for (const t of others) row.append(tableCard(t));
   if (!others.length) row.append(h("div", { class: "empty-slot" }, "Nobody here yet"));
-  $("cast").replaceChildren(place, dropTarget(h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it, drag it to your playmat to make it an ally")), row), "table"));
+  $("cast").replaceChildren(place, dropTarget(h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it, drag a token or creature you control to your Battlefield")), row), "table"));
   $("where").textContent = s.location ? `${s.location.name}` : "";
 }
 
@@ -1030,10 +1039,10 @@ function draggable(el, data) {
   });
   return el;
 }
-/** Where a drop can land: a player zone key (R.ZONES), "allies" (the playmat's side for GM-run cards) or "table" (the story table). */
+/** Where a drop can land: a player zone key (R.ZONES) or "table" (the story table). GM-run cards move between the story table and the Battlefield. */
 function canDrop(d, target) {
   if (!d || app.test) return false;
-  if (d.kind === "table") return true;
+  if (d.kind === "table") return target === "table" || target === "battlefield";
   return !!R.ZONES[target] && target !== d.zone;
 }
 function dropTarget(el, target) {
@@ -1056,7 +1065,7 @@ function dropCard(d, target) {
     const ally = target !== "table";
     if (!t || !!t.ally === ally) return;
     t.ally = ally;
-    event(ally ? `${t.name} (${t.id}) is my ally: moved it to my playmat.` : `${t.name} (${t.id}) is not on my side: moved it back to the story table.`);
+    event(ally ? `${t.name} (${t.id}) is under my control: moved it to my Battlefield.` : `${t.name} (${t.id}) is not under my control: moved it back to the story table.`);
   } else {
     if (!R.moveCard(P(), d.name, d.zone, target)) return;
     const what = d.zone === "grimoire" ? `the top card of my Grimoire, [${d.name}],` : `[${d.name}]`;
@@ -1068,6 +1077,8 @@ function dropCard(d, target) {
 function renderMat() {
   const p = P(), s = app.state;
   const zones = [];
+  p.attached ??= [];
+  R.refreshBoost(p, getCard); // before the Living Card is drawn, so its Power/Toughness is current
   // command zone
   let [z, c] = zone("Command zone", "your Living Card", false, "attached");
   const hero = cardEl(p.art || "", { living: p, onclick: () => { p.tapped = !p.tapped; event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card."); renderMat(); } });
@@ -1083,8 +1094,6 @@ function renderMat() {
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
     p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
-  p.attached ??= [];
-  R.refreshBoost(p, getCard);
   const stack = h("div", { class: "hero-stack", style: { "--n": p.attached.length } },
     p.attached.map((n, i) => {
       const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
@@ -1098,17 +1107,12 @@ function renderMat() {
   zones.push(z);
   // battlefield
   [z, c] = zone("Battlefield", "permanents you control", true, "battlefield");
-  if (!p.battlefield.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
+  // Tokens and creatures the player controls that the GM placed (t.ally) share the Battlefield with the player's own cards.
+  const mine = s.table.filter((t) => t.ally);
+  if (!p.battlefield.length && !mine.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
   p.battlefield.forEach((n, i) => c.append(draggable(cardEl(n, { onclick: () => inspect(n, "battlefield", i) }), { kind: "player", zone: "battlefield", name: n })));
+  for (const t of mine) c.append(tableCard(t));
   zones.push(z);
-  // allies the GM runs on the player's side
-  const allies = s.table.filter((t) => t.ally);
-  if (allies.length) {
-    [z, c] = zone("Allies", "on your side, run by the GM", false, "allies");
-    z.classList.add("allies");
-    for (const t of allies) c.append(tableCard(t));
-    zones.push(z);
-  }
   // hand
   [z, c] = zone("Hand", `${p.hand.length} cards`, false, "hand");
   if (!p.hand.length) c.append(h("div", { class: "empty-slot" }, "Empty until a rest"));
@@ -1275,7 +1279,7 @@ function inspectTable(id, before = null) {
   const row = h("div", { class: "btnrow" },
     act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; event(`${t.tapped ? "Tapped" : "Untapped"} ${t.name} (${t.id}) by hand.`); }),
     act("Remove from play", () => { app.state.table.splice(app.state.table.indexOf(t), 1); event(`Removed ${t.name} (${t.id}) from the table by hand.`); }),
-    act(t.ally ? "Move to the story table" : "Move to my side (ally)", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is my ally: moved it to my playmat.` : `${t.name} (${t.id}) is not on my side: moved it back to the story table.`); }),
+    act(t.ally ? "Move to the story table" : "Move to my Battlefield", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is under my control: moved it to my Battlefield.` : `${t.name} (${t.id}) is not under my control: moved it back to the story table.`); }),
     act("Close", () => {}));
   openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
 }
@@ -1328,6 +1332,8 @@ function editCharacter() {
     toughness: h("input", { type: "number", value: p.toughness }),
     keywords: h("input", { value: p.keywords.join(", ") }),
     art: h("input", { value: p.art }),
+    bonusPower: h("input", { type: "number", value: p.bonus?.power || 0 }),
+    bonusToughness: h("input", { type: "number", value: p.bonus?.toughness || 0 }),
   };
   const err = h("div");
   const save = h("button", { class: "btn primary", type: "button" }, "Save");
@@ -1340,6 +1346,9 @@ function editCharacter() {
     const cost = R.parseCost(ch.cost);
     const changed = ch.level !== p.level;
     Object.assign(p, { level: ch.level, cost: ch.cost, colors: cost.colors, innate: cost.innate, spent: cost.innate.map(() => false), power: Number(ch.power), toughness: Number(ch.toughness), keywords: ch.keywords, art });
+    const bonus = { power: Math.trunc(Number(f.bonusPower.value)) || 0, toughness: Math.trunc(Number(f.bonusToughness.value)) || 0 };
+    if (bonus.power !== (p.bonus?.power || 0) || bonus.toughness !== (p.bonus?.toughness || 0)) event(`Set my Power/Toughness bonus to ${sign(bonus.power)}/${sign(bonus.toughness)} by hand.`);
+    p.bonus = bonus;
     event(changed ? `Leveled up: now Level ${p.level}, cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.` : `Updated my Living Card: cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.`);
     closeSheet(); renderAll(); saveSoon();
   });
@@ -1347,6 +1356,8 @@ function editCharacter() {
   openSheet(h("div", { class: "info" }, h("h3", {}, p.name),
     h("div", { class: "note" }, "Change these when the GM gives you a level, or to fix a mistake."),
     lab("Level", f.level), lab("Mana cost", f.cost), lab("Power", f.power), lab("Toughness", f.toughness), lab("Keywords (comma separated)", f.keywords), lab("Art card", f.art),
+    h("div", { class: "note" }, `Base Power/Toughness, without attachments. Now shown: ${R.powerOf(p)}/${R.toughnessOf(p)}${p.boost?.unsure?.length ? `. Not counted automatically: ${p.boost.unsure.join(", ")}; use the bonus below` : ""}.`),
+    lab("Power bonus (pump, curse, anything else)", f.bonusPower), lab("Toughness bonus", f.bonusToughness),
     err, h("div", { class: "btnrow" }, save, act("Cancel", () => {}))));
 }
 
