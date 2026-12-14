@@ -145,6 +145,7 @@ export function newPlayer(ch, grimoire, reserve, crit) {
     hand: [],
     graveyard: [],
     battlefield: [],
+    attached: [],
     exile: [],
     fatigueExile: [],
     reserve: [...reserve],
@@ -389,6 +390,12 @@ export function endCombat(p, getCard, rng = Math.random) {
     else p.graveyard.push(n);
   }
   p.battlefield = keep;
+  // Equipment stays on the Living Card after combat; Auras and other attachments fall off.
+  p.attached = (p.attached || []).filter((n) => {
+    if (getCard(n)?.equipment) return true;
+    p.graveyard.push(n);
+    return false;
+  });
   if (p.critDrawnInCombat) {
     for (const zone of ["hand", "graveyard", "battlefield"]) {
       const i = p[zone].indexOf(p.crit.failure);

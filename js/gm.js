@@ -182,7 +182,7 @@ export function tableState(app) {
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
       banked_mana: p.bank.join(""),
-      hand: p.hand, battlefield: p.battlefield, graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
+      hand: p.hand, battlefield: p.battlefield, attached_to_living_card: p.attached || [], graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
       reserve: p.reserve,
     },
   };

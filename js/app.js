@@ -396,7 +396,7 @@ async function checkNew(f) {
 
 function characterSheet(state) {
   const p = state.player;
-  const all = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.exile, ...p.fatigueExile];
+  const all = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...(p.attached || []), ...p.exile, ...p.fatigueExile];
   return `# ${p.name}
 
 Level ${p.level} Living Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Keywords: ${p.keywords.join(", ") || "none"}.
@@ -960,8 +960,17 @@ function renderMat() {
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
     p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
+  p.attached ??= [];
+  const stack = h("div", { class: "hero-stack", style: { "--n": p.attached.length } },
+    p.attached.map((n, i) => {
+      const el = cardEl(n, { onclick: () => inspect(n, "attached", i) });
+      el.classList.add("attached");
+      el.style.setProperty("--i", p.attached.length - 1 - i);
+      el.title = `${n}, attached to you`;
+      return el;
+    }), hero);
   c.className = "hero";
-  c.append(hero, track);
+  c.append(stack, track);
   zones.push(z);
   // battlefield
   [z, c] = zone("Battlefield", "permanents you control", true);
@@ -1063,6 +1072,10 @@ function cardInfo(name) {
   ];
 }
 
+function attachable(c) {
+  return !!c && (c.equipment || /\bAura\b/.test(c.type || ""));
+}
+
 function inspect(name, where, idx) {
   const p = P();
   const c = getCard(name);
@@ -1070,9 +1083,21 @@ function inspect(name, where, idx) {
   if (where === "hand") {
     const permanent = /Creature|Artifact|Enchantment|Planeswalker|Battle/.test(c?.type || "");
     if (c?.land) row.append(act("Play this land", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Played the land [${name}] (Global Landfall triggers for everyone).`); }, "btn primary"));
+    else if (attachable(c)) {
+      row.append(act("Cast and attach to me", () => { p.hand.splice(idx, 1); (p.attached ??= []).push(name); event(`Cast [${name}] (${c.cost || "no cost"}) and attached it to my Living Card.`); }, "btn primary"));
+      row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield, not attached.`); }));
+    }
     else if (permanent) row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield.`); }, "btn primary"));
     else row.append(act("Cast (then Graveyard)", () => { p.hand.splice(idx, 1); p.graveyard.push(name); event(`Cast [${name}] (${c?.cost || "no cost"}).`); }, "btn primary"));
     row.append(act("Discard", () => { p.hand.splice(idx, 1); p.graveyard.push(name); event(`Discarded [${name}].`); }));
+  }
+  if (where === "battlefield" && attachable(c)) {
+    row.append(act(c.equipment ? "Equip to me" : "Attach to me", () => { p.battlefield.splice(idx, 1); (p.attached ??= []).push(name); event(`${c.equipment ? "Equipped" : "Attached"} [${name}] to my Living Card.`); }, "btn primary"));
+  }
+  if (where === "attached") {
+    row.append(act("Unattach (stays on the battlefield)", () => { p.attached.splice(idx, 1); p.battlefield.push(name); event(`Unattached [${name}] from my Living Card.`); }));
+    row.append(act("Send to Graveyard", () => { p.attached.splice(idx, 1); p.graveyard.push(name); event(`[${name}] was removed from my Living Card and went to my Graveyard.`); }));
+    row.append(act("Return to hand", () => { p.attached.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] from my Living Card to my hand.`); }));
   }
   if (where === "battlefield") {
     row.append(act("Send to Graveyard", () => { p.battlefield.splice(idx, 1); p.graveyard.push(name); event(`[${name}] left the battlefield for my Graveyard.`); }));
@@ -1116,7 +1141,7 @@ function pile(title, names, { shuffle = false, note = "" } = {}) {
 function editGrimoire() {
   const p = P();
   const render = () => {
-    const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.exile, ...p.fatigueExile];
+    const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...(p.attached || []), ...p.exile, ...p.fatigueExile];
     const v = R.validateGrimoire(deck, getCard, p.level, p.crit);
     const moveOut = (i) => { const [n] = p.grimoire.splice(i, 1); p.reserve.push(n); event(`Moved [${n}] from my Grimoire to my Reserve.`); render(); };
     const moveIn = (i) => { const [n] = p.reserve.splice(i, 1); p.grimoire.push(n); R.shuffle(p.grimoire); event(`Moved [${n}] from my Reserve into my Grimoire.`); render(); };

@@ -211,3 +211,9 @@ details.advanced summary { cursor: pointer; font-weight: 600; }
 /* test narration */
 .narrate { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .narrate textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 6px 8px; border-radius: 6px; }
+
+/* equipment and auras tucked behind the Living Card */
+.hero-stack { position: relative; padding-top: calc(var(--n, 0) * 22px); flex: none; }
+.hero-stack > .card { position: relative; z-index: 2; }
+.hero-stack > .card.attached { position: absolute; left: 0; top: calc(var(--i) * 22px); z-index: 1; }
+.hero-stack > .card.attached:hover { z-index: 3; }

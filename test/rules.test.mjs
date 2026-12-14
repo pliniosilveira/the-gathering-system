@@ -148,6 +148,14 @@ test("end of combat: equipment stays, the rest goes, hand capped at 4", () => {
   assert.equal(p.dmg, 0);
 });
 
+test("end of combat: attached Equipment stays on the Living Card, Auras fall off", () => {
+  const p = player(["Mountain"]);
+  p.attached = ["Swiftfoot Boots", "Rancor"];
+  R.endCombat(p, (n) => (n === "Rancor" ? { name: n, cmc: 1, colors: ["G"], type: "Enchantment — Aura" } : getCard(n)), fixedRng);
+  assert.deepEqual(p.attached, ["Swiftfoot Boots"]);
+  assert.ok(p.graveyard.includes("Rancor"));
+});
+
 test("rests", () => {
   const p = player(["Mountain"]);
   p.hp = 9;
