@@ -266,13 +266,16 @@ export class GameMaster {
       system: [{ type: "text", text: this.system, cache_control: { type: "ephemeral" } }],
       tools: TOOLS,
       messages: this.messages,
-      thinking: { type: "adaptive" },
+      // Saved reasoning is bound to the system prompt it was made with. When the rulebook or GM guide changes
+      // between sessions, drop the stale reasoning instead of failing the whole campaign.
+      thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
       output_config: { effort: this.effort },
       cache_control: { type: "ephemeral" },
+      betas: ["thinking-binding-controls-2026-08-01"],
     };
     if (this.model !== "claude-haiku-5-5") {
       // Server-side fallback: if a safety classifier declines, the API retries on a fallback model in the same call.
-      params.betas = ["server-side-fallback-2026-07-01"];
+      params.betas.push("server-side-fallback-2026-07-01");
       params.fallbacks = "default";
     }
     this.h.onAssistantStart();
