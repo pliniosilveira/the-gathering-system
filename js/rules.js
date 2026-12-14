@@ -257,8 +257,16 @@ export function evaluateTest(p, test, getCard) {
   if (crit === "failure") return { outcome: "critical_failure", total: null, used: usedName };
   const values = test.final.map((n) => (n ? cardValue(getCard(n)) : 0));
   const bonus = usedName ? affinity(getCard(usedName).colors, test.color) : 0;
-  const total = values.reduce((a, b) => a + b, 0) + bonus + (test.effort ? 1 : 0);
-  return { outcome: total >= test.dc ? "success" : "failure", total, values, bonus, used: usedName, margin: total - test.dc };
+  const adjust = test.adjust || 0;
+  const total = values.reduce((a, b) => a + b, 0) + bonus + (test.effort ? 1 : 0) + adjust;
+  return { outcome: total >= test.dc ? "success" : "failure", total, values, bonus, adjust, used: usedName, margin: total - test.dc };
+}
+
+/** The player's own change to the total, trusted as at a real table. Criticals ignore it. */
+export const MAX_ADJUST = 10;
+export function setAdjust(test, n) {
+  test.adjust = Math.max(-MAX_ADJUST, Math.min(MAX_ADJUST, Math.trunc(n) || 0));
+  return test.adjust;
 }
 
 export function canEffort(p, test, getCard) {
@@ -287,6 +295,7 @@ export function finishTest(p, test, getCard, rng = Math.random) {
     revealed: test.revealed.map((n) => n || "(empty Grimoire)"),
     used_card: result.used || null,
     effort: test.effort,
+    ...(result.adjust ? { player_adjustment: result.adjust, adjustment_reason: test.adjustReason?.trim() || null } : {}),
     first_card_lock: !!test.locked,
     exhaustion_damage: test.exhaustion,
     grimoire_left: p.grimoire.length,

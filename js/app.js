@@ -893,17 +893,32 @@ function renderTray() {
   const verdict = { success: r.margin === 0 ? "Success, exactly" : "Success", failure: `Failure by ${-r.margin}`, critical_success: "Critical Success", critical_failure: "Critical Failure" }[r.outcome];
   const ok = r.outcome.endsWith("success");
   const math = h("div", { class: "math" },
-    crit ? h("div", { class: "sum" }, r.used) : h("div", { class: "sum" }, `${r.values.join(" + ")} + ${r.bonus}${t.effort ? " + 1" : ""} = ${r.total} `, h("small", {}, `against DC ${spec.dc}`)),
+    crit ? h("div", { class: "sum" }, r.used) : h("div", { class: "sum" }, `${r.values.join(" + ")} + ${r.bonus}${t.effort ? " + 1" : ""}${r.adjust ? ` ${r.adjust > 0 ? "+" : "−"} ${Math.abs(r.adjust)}` : ""} = ${r.total} `, h("small", {}, `against DC ${spec.dc}`)),
     h("div", { class: `verdict ${ok ? "ok" : "no"}` }, verdict),
     t.locked ? h("div", { class: "note" }, "First-card lock: your first card was a critical card, so the test ends at once.") : null,
     t.exhaustion ? h("div", { class: "note" }, `Exhaustion: your Grimoire ran out. You lost ${t.exhaustion} HP.`) : null,
     h("div", { class: "btnrow" },
       h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); } }, "Effort: spend the other card for +1")),
+    crit ? null : adjustBox(t),
     narrationBox(t, r),
     h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: confirmTest }, "Confirm")),
     h("div", { class: "note" }, "The card you narrate goes to your Graveyard. The other returns to the Grimoire, which is then shuffled."));
   box.append(math);
   tray.replaceChildren(title, box);
+}
+
+/** Lets the player change the total by hand, with an optional reason. The GM is told. */
+function adjustBox(t) {
+  const n = t.adjust || 0;
+  const bump = (d) => { R.setAdjust(t, n + d); renderTray(); };
+  const why = h("input", { type: "text", class: "adjust-why", placeholder: "Why? (optional, the GM sees it)", value: t.adjustReason || "" });
+  why.addEventListener("input", () => { t.adjustReason = why.value; });
+  return h("div", { class: "btnrow adjust" },
+    h("span", {}, "Adjust total"),
+    h("button", { class: "step", type: "button", "aria-label": "Adjust total down", disabled: n <= -R.MAX_ADJUST, onclick: () => bump(-1) }, "−"),
+    h("span", { class: "num" }, n > 0 ? `+${n}` : String(n)),
+    h("button", { class: "step", type: "button", "aria-label": "Adjust total up", disabled: n >= R.MAX_ADJUST, onclick: () => bump(1) }, "+"),
+    n ? why : null);
 }
 
 /** Optional: the player's own telling of the result, and the other revealed card as pure flavor. */
@@ -932,7 +947,8 @@ function confirmTest() {
   const used = getCard(summary.used_card);
   if (used) summary.used_card_details = { type: used.type, colors: used.colors, text: used.text.slice(0, 300) };
   const words = { success: "Success", failure: "Failure", critical_success: "Critical Success", critical_failure: "Critical Failure" }[summary.outcome];
-  sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}` : ""}. You narrated ${summary.used_card}${flavor ? `, with ${flavor} as flavor` : ""}.`);
+  const adj = summary.player_adjustment ? ` (adjusted ${summary.player_adjustment > 0 ? "+" : ""}${summary.player_adjustment} by you${summary.adjustment_reason ? `: ${summary.adjustment_reason}` : ""})` : "";
+  sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}${adj}` : ""}. You narrated ${summary.used_card}${flavor ? `, with ${flavor} as flavor` : ""}.`);
   if (narration) logPush({ who: "you", text: narration });
   app.test = null;
   renderAll();

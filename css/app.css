@@ -101,6 +101,9 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .btn.on { background: #3a2f14; border-color: var(--brass); color: var(--brass); }
 .btnrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btnrow.adjust { font-size: 14px; color: var(--chalk); }
+.btnrow.adjust .num { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.adjust-why { flex: 1; min-width: 180px; font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 6px; }
 .note { font-size: 13px; color: var(--dust); }
 
 /* ---------- GM page ---------- */

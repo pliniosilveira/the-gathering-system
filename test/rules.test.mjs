@@ -219,3 +219,25 @@ test("combatHint nudges the GM when a wounded enemy stands outside combat", () =
   assert.match(R.combatHint({ combat: false, table: [wolf, bear] }), /Grizzly Bears \(t3\).*set_combat/);
   assert.equal(R.combatHint({ combat: true, table: [bear] }), null, "no nudge once combat is on");
 });
+
+test("player adjustment changes the total and reaches the GM", () => {
+  const p = player(["Impulsive Pilferer", "Mountain"]);
+  const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
+  assert.equal(R.evaluateTest(p, t, getCard).total, 5); // 1 + 1 + 3
+  assert.equal(R.setAdjust(t, 2), 2);
+  t.adjustReason = "Mountain Valley should count as red";
+  const r = R.evaluateTest(p, t, getCard);
+  assert.equal(r.total, 7);
+  assert.equal(r.outcome, "success");
+  const summary = R.finishTest(p, t, getCard, fixedRng);
+  assert.equal(summary.player_adjustment, 2);
+  assert.equal(summary.adjustment_reason, "Mountain Valley should count as red");
+  assert.equal(R.setAdjust({}, 99), R.MAX_ADJUST);
+  assert.equal(R.setAdjust({}, -99), -R.MAX_ADJUST);
+});
+
+test("no adjustment leaves the summary clean", () => {
+  const p = player(["Impulsive Pilferer", "Mountain"]);
+  const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
+  assert.equal("player_adjustment" in R.finishTest(p, t, getCard, fixedRng), false);
+});
