@@ -28,6 +28,7 @@ export const TOOLS = [
         card_name: { type: "string" },
         caption: { type: "string", description: "Who or what this is in the story, in a few words." },
         commander: { type: "boolean", description: "True for major villains, bosses and core allies (knocked out instead of killed)." },
+        ally: { type: "boolean", description: "True for the player's companions, pets and allies who fight on their side. They show on the player's playmat instead of the story table; you still run them with update_card." },
         power: { type: "integer" },
         toughness: { type: "integer" },
       },
@@ -45,6 +46,7 @@ export const TOOLS = [
         heal: { type: "integer" },
         tapped: { type: "boolean" },
         caption: { type: "string" },
+        ally: { type: "boolean", description: "Move the card to the player's side (true) or back to the story table (false)." },
         remove: { type: "boolean" },
       },
       required: ["id"],
@@ -148,6 +150,7 @@ export function buildSystem(rulebook) {
 
 # World
 - The story takes place inside the Magic: The Gathering Multiverse. Use only in-universe planes, places, factions and characters, consistent with published lore. Never mention the card game, game companies or the real world.
+- Never put the player's own character on the table: their Living Card is already on their playmat. Mark the player's companions and allies with ally true so they sit on the player's side.
 - Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
 
 # Narration
@@ -188,7 +191,7 @@ export function tableState(app) {
     ...(s.combat ? { combat_reminder: COMBAT_REMINDER } : {}),
     ...(hint ? { warning: hint } : {}),
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
-    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander })),
+    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.ally ? { ally: true } : {}) })),
     character: {
       name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], keywords: p.keywords,
       hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,

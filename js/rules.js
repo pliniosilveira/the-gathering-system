@@ -500,3 +500,9 @@ export function moveCard(p, name, from, to, rng = Math.random) {
   return true;
 }
 
+/** True when a card name is the player's own Living Card (its art card or its name), which never goes on the story table. */
+export function isLivingCard(p, name) {
+  const n = String(name || "").trim().toLowerCase();
+  return !!n && (n === String(p.art || "").trim().toLowerCase() || n === String(p.name || "").trim().toLowerCase());
+}
+

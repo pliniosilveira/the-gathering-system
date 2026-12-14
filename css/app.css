@@ -40,7 +40,7 @@ button.chip:hover, a.chip:hover { border-color: var(--brass); }
 .dot.on { background: var(--moss); } .dot.off { background: var(--ember); } .dot.busy { background: var(--brass); animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .3; } }
 
-.stage { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; padding: 14px 18px; min-height: 0; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) clamp(420px, 50%, 760px); gap: 16px; padding: 14px 18px; min-height: 0; }
 .table { --cw: 112px; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; padding-right: 4px; }
 .zone-label { font-family: var(--font-display); font-size: 13px; letter-spacing: .12em; color: var(--brass); display: flex; align-items: center; gap: 8px; }
 .zone-label small { font-family: var(--font-body); letter-spacing: 0; color: var(--dust); font-size: 12px; }
@@ -139,6 +139,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .zones { display: flex; gap: 10px; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
 .zone { border: 1px dashed var(--stitch); border-radius: 9px; padding: 6px 9px 8px; display: flex; flex-direction: column; gap: 6px; flex: none; }
 .zone.grow { flex: 1; min-width: 220px; }
+.zone.allies .cap { color: #cfe3df; }
 .zone .cards { display: flex; gap: 8px; align-items: flex-start; min-height: calc(var(--cw) * 1.4); }
 .zone.grow .cards { flex-wrap: wrap; }
 .hero { display: flex; gap: 10px; }

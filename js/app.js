@@ -498,6 +498,8 @@ async function enterGame(id, state, docs, mode) {
   app.state = state;
   state.pending ??= [];
   state.memoryQueue ??= [];
+  // The player's own card lives on the playmat; drop copies the GM put on the story table.
+  state.table = (state.table || []).filter((t) => !R.isLivingCard(state.player, t.name));
   state.chat ??= { messages: [], held: [] };
   if (state.chat.messages.length > 160) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
   app.rulebook ??= await (await fetch("rules/rulebook.md")).text();
@@ -604,11 +606,13 @@ const handlers = {
     },
     async place_card(i) {
       const c = await resolveCard(i.card_name);
+      if (R.isLivingCard(P(), c?.name || i.card_name)) return { placed: false, note: "That is the player's own Living Card. It is already on their playmat, so it is not placed on the story table." };
       const [pp, tt] = (c?.pt || "").split("/").map((x) => parseInt(x, 10));
       const id = `t${app.state.nextId++}`;
       const t = {
         id, name: c?.name || i.card_name, caption: i.caption, commander: !!i.commander,
         power: i.power ?? (Number.isFinite(pp) ? pp : null), toughness: i.toughness ?? (Number.isFinite(tt) ? tt : null), dmg: 0, tapped: false,
+        ...(i.ally ? { ally: true } : {}),
       };
       app.state.table.push(t);
       renderAll();
@@ -624,6 +628,7 @@ const handlers = {
       if (i.heal) t.dmg = Math.max(0, t.dmg - i.heal);
       if (typeof i.tapped === "boolean") t.tapped = i.tapped;
       if (i.caption) t.caption = i.caption;
+      if (typeof i.ally === "boolean") t.ally = i.ally;
       renderAll();
       const out = t.toughness != null && t.dmg >= t.toughness;
       const hint = i.damage ? R.combatHint(s) : null;
@@ -827,19 +832,23 @@ function renderCast() {
   const place = h("div", { class: "group" }, h("div", { class: "zone-label" }, "Where you are"),
     h("div", { class: "row" }, s.location ? wrap(cardEl(s.location.name, { onclick: () => inspect(s.location.name, "view") }), s.location.caption) : h("div", { class: "empty-slot" }, "The GM sets the scene")));
   const row = h("div", { class: "row" });
-  for (const t of s.table) {
-    const el = cardEl(t.name, { onclick: () => inspectTable(t.id) });
-    if (t.tapped) el.classList.add("tapped");
-    if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
-    if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
-    if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${t.power}/${t.toughness}`));
-    const out = t.toughness != null && t.dmg >= t.toughness;
-    if (out) el.classList.add("down");
-    row.append(wrap(el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : "")));
-  }
-  if (!s.table.length) row.append(h("div", { class: "empty-slot" }, "Nobody here yet"));
+  const others = s.table.filter((t) => !t.ally);
+  for (const t of others) row.append(tableCard(t));
+  if (!others.length) row.append(h("div", { class: "empty-slot" }, "Nobody here yet"));
   $("cast").replaceChildren(place, h("div", { class: "group" }, h("div", { class: "zone-label" }, "On the table ", h("small", {}, "click a card to read it")), row));
   $("where").textContent = s.location ? `${s.location.name}` : "";
+}
+
+/** A card the GM runs (enemy, neutral or ally), with its damage, tapped state and status badges. */
+function tableCard(t) {
+  const el = cardEl(t.name, { onclick: () => inspectTable(t.id) });
+  if (t.tapped) el.classList.add("tapped");
+  if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
+  if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
+  if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${t.power}/${t.toughness}`));
+  const out = t.toughness != null && t.dmg >= t.toughness;
+  if (out) el.classList.add("down");
+  return wrap(el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : ""));
 }
 
 /* ---------- destiny test tray ---------- */
@@ -1004,6 +1013,14 @@ function renderMat() {
   if (!p.battlefield.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
   p.battlefield.forEach((n, i) => c.append(cardEl(n, { onclick: () => inspect(n, "battlefield", i) })));
   zones.push(z);
+  // allies the GM runs on the player's side
+  const allies = s.table.filter((t) => t.ally);
+  if (allies.length) {
+    [z, c] = zone("Allies", "on your side, run by the GM");
+    z.classList.add("allies");
+    for (const t of allies) c.append(tableCard(t));
+    zones.push(z);
+  }
   // hand
   [z, c] = zone("Hand", `${p.hand.length} cards`);
   if (!p.hand.length) c.append(h("div", { class: "empty-slot" }, "Empty until a rest"));
@@ -1153,6 +1170,7 @@ function inspectTable(id) {
     act("Mark 1 damage", () => { t.dmg++; event(`Marked 1 damage on ${t.name} (${t.id}).`); }),
     act("Remove 1 damage", () => { t.dmg = Math.max(0, t.dmg - 1); event(`Removed 1 damage from ${t.name} (${t.id}).`); }),
     act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; }),
+    act(t.ally ? "Move to the story table" : "Move to my side (ally)", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is my ally: moved it to my playmat.` : `${t.name} (${t.id}) is not on my side: moved it back to the story table.`); }),
     act("Close", () => {}));
   openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM tracks enemies; change them by hand only to fix a mistake."), row));
 }

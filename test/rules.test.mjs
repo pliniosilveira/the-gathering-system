@@ -257,3 +257,12 @@ test("moveCard moves one copy between any two zones", () => {
   assert.equal(R.moveCard(p, "Bolt Bend", "hand", "hand"), false, "same zone");
   assert.equal(R.moveCard(p, "Bolt Bend", "hand", "library"), false, "unknown zone");
 });
+
+test("isLivingCard spots the player's own card by art or name", () => {
+  const p = { name: "Varek", art: "Dragonmaster Outcast" };
+  assert.equal(R.isLivingCard(p, "Dragonmaster Outcast"), true);
+  assert.equal(R.isLivingCard(p, " dragonmaster outcast "), true);
+  assert.equal(R.isLivingCard(p, "Varek"), true);
+  assert.equal(R.isLivingCard(p, "Dragon Hatchling"), false);
+  assert.equal(R.isLivingCard({ name: "", art: "" }, ""), false);
+});
