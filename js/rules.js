@@ -469,3 +469,34 @@ export function combatHint(state) {
   if (!w.length) return null;
   return `Combat mode is off, but ${w.map((t) => `${t.name} (${t.id})`).join(", ")} took damage and is still standing. If the fight goes on, call set_combat with active true now; otherwise remove or calm the enemy.`;
 }
+
+/* ---------------- moving cards by hand ---------------- */
+
+/** Every zone a player's card can be moved between by hand, with a name for the log. */
+export const ZONES = {
+  hand: "hand",
+  battlefield: "battlefield",
+  attached: "Living Card (attached)",
+  graveyard: "Graveyard",
+  grimoire: "Grimoire",
+  reserve: "Reserve",
+  exile: "Exile",
+};
+
+/**
+ * Moves one copy of a card from one zone to another, to fix mistakes or follow card effects.
+ * Exile also looks in the fatigue exile. A card moved into the Grimoire is shuffled in.
+ * Returns true when the card was found and moved.
+ */
+export function moveCard(p, name, from, to, rng = Math.random) {
+  if (!ZONES[from] || !ZONES[to] || from === to) return false;
+  p.attached ??= [];
+  const sources = from === "exile" ? [p.exile, p.fatigueExile] : [p[from]];
+  const src = sources.find((z) => z.includes(name));
+  if (!src) return false;
+  src.splice(src.indexOf(name), 1);
+  p[to].push(name);
+  if (to === "grimoire") shuffle(p.grimoire, rng);
+  return true;
+}
+

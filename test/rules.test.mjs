@@ -241,3 +241,19 @@ test("no adjustment leaves the summary clean", () => {
   const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
   assert.equal("player_adjustment" in R.finishTest(p, t, getCard, fixedRng), false);
 });
+
+test("moveCard moves one copy between any two zones", () => {
+  const p = player(["Swiftfoot Boots", "Mountain", "Mountain", "Bolt Bend"]);
+  p.hand = []; p.grimoire = ["Swiftfoot Boots", "Mountain", "Mountain", "Bolt Bend"];
+  assert.equal(R.moveCard(p, "Swiftfoot Boots", "grimoire", "attached", fixedRng), true);
+  assert.deepEqual(p.attached, ["Swiftfoot Boots"]);
+  assert.equal(p.grimoire.includes("Swiftfoot Boots"), false);
+  assert.equal(R.moveCard(p, "Mountain", "grimoire", "graveyard", fixedRng), true);
+  assert.equal(p.grimoire.filter((n) => n === "Mountain").length, 1, "only one copy moves");
+  p.fatigueExile = ["Bolt Bend"]; p.grimoire = p.grimoire.filter((n) => n !== "Bolt Bend");
+  assert.equal(R.moveCard(p, "Bolt Bend", "exile", "hand", fixedRng), true, "exile includes fatigue exile");
+  assert.deepEqual(p.hand, ["Bolt Bend"]);
+  assert.equal(R.moveCard(p, "Bolt Bend", "graveyard", "hand"), false, "not there");
+  assert.equal(R.moveCard(p, "Bolt Bend", "hand", "hand"), false, "same zone");
+  assert.equal(R.moveCard(p, "Bolt Bend", "hand", "library"), false, "unknown zone");
+});

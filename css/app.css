@@ -224,3 +224,5 @@ details.advanced summary { cursor: pointer; font-weight: 600; }
 .hero-stack > .card.attached { position: absolute; left: 0; top: calc(var(--i) * 22px); z-index: 1; }
 .hero-stack > .card.attached:hover { z-index: 3; }
 .card.living .c-pt.boosted { color: #1f6b2a; font-weight: 700; box-shadow: 0 0 0 2px #4caf50 inset; }
+.btn.small { padding: 4px 9px; font-size: 13px; }
+.move { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: 6px; }

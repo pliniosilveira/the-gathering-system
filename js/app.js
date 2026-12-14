@@ -1011,18 +1011,18 @@ function renderMat() {
   zones.push(z);
   // piles
   [z, c] = zone("Grimoire", `${p.grimoire.length} cards`);
-  c.append(h("button", { class: "card deckback", type: "button", title: "See every card in your Grimoire. It is shuffled when you close the view.", disabled: !!app.test, onclick: () => pile("Grimoire", p.grimoire, { shuffle: true, note: "Sorted by name, not by deck order. Your Grimoire is shuffled when you close this." }) }, h("span", {}, p.grimoire.length)));
+  c.append(h("button", { class: "card deckback", type: "button", title: "See every card in your Grimoire. It is shuffled when you close the view.", disabled: !!app.test, onclick: () => pile("Grimoire", p.grimoire, { zone: "grimoire", shuffle: true, note: "Sorted by name, not by deck order. Your Grimoire is shuffled when you close this." }) }, h("span", {}, p.grimoire.length)));
   zones.push(z);
   [z, c] = zone("Graveyard", `${p.graveyard.length}`);
-  c.append(p.graveyard.length ? cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard) }) : h("div", { class: "empty-slot" }, "Empty"));
+  c.append(p.graveyard.length ? cardEl(p.graveyard[p.graveyard.length - 1], { onclick: () => pile("Graveyard", p.graveyard, { zone: "graveyard" }) }) : h("div", { class: "empty-slot" }, "Empty"));
   zones.push(z);
   const exiled = [...p.exile, ...p.fatigueExile];
   [z, c] = zone("Reserve", `${p.reserve.length}`);
-  c.append(h("button", { class: "card deckback", type: "button", title: "Cards you own outside the Grimoire", onclick: () => pile("Reserve", p.reserve) }, h("span", {}, p.reserve.length)));
+  c.append(h("button", { class: "card deckback", type: "button", title: "Cards you own outside the Grimoire", onclick: () => pile("Reserve", p.reserve, { zone: "reserve" }) }, h("span", {}, p.reserve.length)));
   zones.push(z);
   if (exiled.length) {
     [z, c] = zone("Exile", `${exiled.length}`);
-    c.append(h("button", { class: "card deckback", type: "button", onclick: () => pile("Exile (back at a Long Rest)", exiled) }, h("span", {}, exiled.length)));
+    c.append(h("button", { class: "card deckback", type: "button", onclick: () => pile("Exile (back at a Long Rest)", exiled, { zone: "exile" }) }, h("span", {}, exiled.length)));
     zones.push(z);
   }
   $("zones").replaceChildren(...zones);
@@ -1131,8 +1131,20 @@ function inspect(name, where, idx) {
     row.append(act("Return to hand", () => { p.battlefield.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] to my hand.`); }));
   }
   row.append(act("Close", () => {}));
-  openSheet(h("div", { class: "big" }, cardEl(name)), h("div", { class: "info" }, cardInfo(name), row));
+  openSheet(h("div", { class: "big" }, cardEl(name)), h("div", { class: "info" }, cardInfo(name), row, moveRow(name, where)));
 }
+
+/** "Move to" buttons for any zone: for fixing mistakes and following card effects. The GM is told. */
+function moveRow(name, from) {
+  if (!R.ZONES[from] || app.test) return null;
+  const targets = Object.keys(R.ZONES).filter((z) => z !== from);
+  return h("div", { class: "move" },
+    h("div", { class: "zone-label" }, "Move to", h("small", {}, "to fix a mistake or follow a card's effect")),
+    h("div", { class: "btnrow" }, targets.map((to) => act(cap(R.ZONES[to]), () => {
+      if (R.moveCard(P(), name, from, to)) event(`Moved [${name}] by hand from my ${R.ZONES[from]} to my ${R.ZONES[to]}${to === "grimoire" ? " (shuffled in)" : ""}.`);
+    }, "btn small"))));
+}
+function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
 function inspectTable(id) {
   const t = app.state.table.find((x) => x.id === id);
@@ -1146,10 +1158,10 @@ function inspectTable(id) {
 }
 
 /** Shows every card in a pile. With shuffle, the cards are listed by name (not deck order) and the pile is shuffled on close. */
-function pile(title, names, { shuffle = false, note = "" } = {}) {
+function pile(title, names, { shuffle = false, note = "", zone = null } = {}) {
   const list = shuffle ? [...names].sort((a, b) => a.localeCompare(b)) : [...names].reverse(); // newest first for open piles
-  const detail = h("div", { class: "info pile-detail" }, h("div", { class: "note" }, "Click a card to read it."));
-  const show = (n) => detail.replaceChildren(...cardInfo(n));
+  const detail = h("div", { class: "info pile-detail" }, h("div", { class: "note" }, `Click a card to read it${zone ? " or move it" : ""}.`));
+  const show = (n) => detail.replaceChildren(...cardInfo(n), zone ? moveRow(n, zone) : null);
   const grid = h("div", { class: "pilegrid" }, list.map((n) => cardEl(n, { onclick: () => show(n) })));
   openSheet(h("div", { class: "info pile-view" },
     h("h3", {}, `${title} · ${names.length}`),
