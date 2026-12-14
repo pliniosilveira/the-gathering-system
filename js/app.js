@@ -888,21 +888,42 @@ function renderTray() {
     t.locked ? h("div", { class: "note" }, "First-card lock: your first card was a critical card, so the test ends at once.") : null,
     t.exhaustion ? h("div", { class: "note" }, `Exhaustion: your Grimoire ran out. You lost ${t.exhaustion} HP.`) : null,
     h("div", { class: "btnrow" },
-      h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); } }, "Effort: spend the other card for +1"),
-      h("button", { class: "btn primary", type: "button", onclick: confirmTest }, "Confirm")),
+      h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); } }, "Effort: spend the other card for +1")),
+    narrationBox(t, r),
+    h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: confirmTest }, "Confirm")),
     h("div", { class: "note" }, "The card you narrate goes to your Graveyard. The other returns to the Grimoire, which is then shuffled."));
   box.append(math);
   tray.replaceChildren(title, box);
 }
 
+/** Optional: the player's own telling of the result, and the other revealed card as pure flavor. */
+function narrationBox(t, r) {
+  const other = t.locked ? null : t.final.find((n, i) => n && i !== t.used) || null;
+  if (!other) t.flavor = false;
+  const text = h("textarea", { rows: 3, placeholder: `Optional: describe how it goes, using ${r.used ? `[${r.used}]` : "the card you narrate"}. The GM builds on it.` }, t.narration || "");
+  text.addEventListener("input", () => { t.narration = text.value; });
+  const flavor = other ? h("label", { class: "field" }, h("span", {},
+    h("input", { type: "checkbox", checked: !!t.flavor, onchange: (e) => { t.flavor = e.target.checked; } }),
+    ` Also use [${other}] in the story (flavor only: no effect on the result${t.effort ? "" : ", and it still returns to the Grimoire"})`)) : null;
+  return h("div", { class: "narrate" }, h("div", { class: "zone-label" }, "Your narration"), text, flavor);
+}
+
 function confirmTest() {
   const T = app.test;
   const p = P();
+  const narration = (T.t.narration || "").trim();
+  const flavor = T.t.flavor && !T.t.locked ? T.t.final.find((n, i) => n && i !== T.t.used) : null;
   const summary = R.finishTest(p, T.t, getCard);
+  if (narration) summary.player_narration = narration.slice(0, 2000);
+  if (flavor) {
+    const fc = getCard(flavor);
+    summary.flavor_card = { name: flavor, type: fc?.type, text: fc?.text?.slice(0, 300) };
+  }
   const used = getCard(summary.used_card);
   if (used) summary.used_card_details = { type: used.type, colors: used.colors, text: used.text.slice(0, 300) };
   const words = { success: "Success", failure: "Failure", critical_success: "Critical Success", critical_failure: "Critical Failure" }[summary.outcome];
-  sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}` : ""}. You narrated ${summary.used_card}.`);
+  sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}` : ""}. You narrated ${summary.used_card}${flavor ? `, with ${flavor} as flavor` : ""}.`);
+  if (narration) logPush({ who: "you", text: narration });
   app.test = null;
   renderAll();
   T.resolve(summary);

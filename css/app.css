@@ -207,3 +207,7 @@ details.advanced summary { cursor: pointer; font-weight: 600; }
 .pilegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; max-height: 52vh; overflow: auto; padding: 4px; }
 .pilegrid .card { width: 100%; cursor: pointer; }
 .pile-detail { margin-top: 10px; min-height: 2em; }
+
+/* test narration */
+.narrate { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.narrate textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 6px 8px; border-radius: 6px; }
