@@ -189,3 +189,24 @@ test("DC rows", () => {
   assert.deepEqual(R.dcRow(2).dcs, [5, 7, 8, 9, 11]);
   assert.deepEqual(R.dcRow(7).dcs, [8, 10, 12, 14, 16]);
 });
+
+test("attachments boost Power/Toughness; Equipment falls off on knockout", () => {
+  const cards = {
+    Rancor: { cmc: 1, colors: ["G"], type: "Enchantment — Aura", text: "Enchant creature\nEnchanted creature gets +2/+0 and has trample." },
+    "Bonesplitter": { cmc: 1, colors: [], equipment: true, type: "Artifact — Equipment", text: "Equipped creature gets +2/+0.\nEquip {1}" },
+    "Leonin Scimitar": { cmc: 1, colors: [], equipment: true, type: "Artifact — Equipment", text: "Equipped creature gets +1/+1.\nEquip {1}" },
+    "Cranial Plating": { cmc: 2, colors: [], equipment: true, type: "Artifact — Equipment", text: "Equipped creature gets +1/+0 for each artifact you control." },
+  };
+  const gc = (n) => (cards[n] ? { name: n, ...cards[n] } : getCard(n));
+  const p = player(["Mountain"]);
+  p.attached = ["Rancor", "Bonesplitter", "Leonin Scimitar", "Cranial Plating"];
+  const b = R.refreshBoost(p, gc);
+  assert.deepEqual([b.power, b.toughness, b.unsure], [5, 1, ["Cranial Plating"]]);
+  assert.equal(R.toughnessOf(p), p.toughness + 1);
+  const r = R.applyDamage(p, R.toughnessOf(p) + 2, gc);
+  assert.ok(r.knockedOut);
+  assert.equal(r.hpLost, 2);
+  assert.deepEqual(p.attached, ["Rancor"]);
+  assert.ok(p.battlefield.includes("Bonesplitter") && p.battlefield.includes("Leonin Scimitar"));
+  assert.equal(R.powerOf(p), p.power + 2);
+});

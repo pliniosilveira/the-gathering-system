@@ -296,25 +296,61 @@ export function finishTest(p, test, getCard, rng = Math.random) {
 /* ---------------- damage, rests, combat ---------------- */
 
 /** Body and Soul: damage goes to Toughness first; the blow that empties it knocks out and spills the excess to HP. */
-export function applyDamage(p, amount) {
+/**
+ * Power/Toughness bonuses printed on attached cards ("Equipped creature gets +2/+0").
+ * Conditional bonuses ("for each", "as long as") are left to the GM and listed in `unsure`.
+ */
+export function attachmentBoost(names, getCard) {
+  const out = { power: 0, toughness: 0, unsure: [] };
+  for (const n of names || []) {
+    const text = getCard(n)?.text || "";
+    for (const m of text.matchAll(/(?:equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)([^.\n]*)/gi)) {
+      if (/for each|as long as|where X|if /i.test(m[3])) { out.unsure.push(n); continue; }
+      out.power += Number(m[1]);
+      out.toughness += Number(m[2]);
+    }
+  }
+  return out;
+}
+
+/** Recomputes the cached boost; call after attachments change. */
+export function refreshBoost(p, getCard) {
+  p.boost = attachmentBoost(p.attached, getCard);
+  return p.boost;
+}
+
+export const powerOf = (p) => Math.max(0, p.power + (p.boost?.power || 0));
+export const toughnessOf = (p) => Math.max(1, p.toughness + (p.boost?.toughness || 0));
+
+export function applyDamage(p, amount, getCard = null) {
   const n = Math.max(0, Math.floor(amount));
   if (!n) return { knockedOut: false, hpLost: 0 };
   if (p.down) {
     p.hp = Math.max(0, p.hp - n);
     return { knockedOut: false, hpLost: n };
   }
-  const left = p.toughness - p.dmg;
+  const left = toughnessOf(p) - p.dmg;
   if (n < left) {
     p.dmg += n;
     return { knockedOut: false, hpLost: 0 };
   }
   const excess = n - left;
-  p.dmg = p.toughness;
+  p.dmg = toughnessOf(p);
   p.down = true;
   p.falls += 1;
   p.hp = Math.max(0, p.hp - excess);
-  // Equipment falls off when you are knocked out.
-  return { knockedOut: true, hpLost: excess };
+  // Equipment falls off when you are knocked out; it stays on the battlefield to be equipped again.
+  const fell = [];
+  if (getCard) {
+    p.attached = (p.attached || []).filter((n) => {
+      if (!getCard(n)?.equipment) return true;
+      fell.push(n);
+      p.battlefield.push(n);
+      return false;
+    });
+    refreshBoost(p, getCard);
+  }
+  return { knockedOut: true, hpLost: excess, equipmentFell: fell };
 }
 
 export function heal(p, amount) {
@@ -403,6 +439,7 @@ export function endCombat(p, getCard, rng = Math.random) {
     }
   }
   p.critDrawnInCombat = false;
+  refreshBoost(p, getCard);
   const returned = p.hand.length > 4 ? p.hand.splice(4) : [];
   p.grimoire.push(...returned);
   shuffle(p.grimoire, rng);

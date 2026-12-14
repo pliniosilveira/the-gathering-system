@@ -649,7 +649,7 @@ const handlers = {
     },
     adjust_player(i) {
       const p = P(), out = {};
-      if (i.damage) Object.assign(out, R.applyDamage(p, i.damage));
+      if (i.damage) Object.assign(out, R.applyDamage(p, i.damage, getCard));
       if (i.hp_loss) { p.hp = Math.max(0, p.hp - i.hp_loss); out.hpLost = (out.hpLost || 0) + i.hp_loss; }
       if (i.heal) R.heal(p, i.heal);
       if (i.treasure) p.treasure = Math.max(0, p.treasure + i.treasure);
@@ -658,7 +658,7 @@ const handlers = {
       if (i.hp_loss) bits.push(`${i.hp_loss} HP lost`);
       if (i.heal) bits.push(`${i.heal} healed`);
       if (i.treasure) bits.push(`${i.treasure > 0 ? "+" : ""}${i.treasure} Treasure`);
-      sys(`${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.${out.knockedOut ? " You are knocked out!" : ""}${p.hp === 0 ? " Your HP reached 0." : ""}`);
+      sys(`${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.${out.knockedOut ? " You are knocked out!" : ""}${out.equipmentFell?.length ? ` ${out.equipmentFell.join(", ")} fell off.` : ""}${p.hp === 0 ? " Your HP reached 0." : ""}`);
       renderMat();
       return { hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, treasure: p.treasure, ...out };
     },
@@ -790,6 +790,12 @@ function costPips(cost) {
     return h("span", { class: "pip" + k }, s.includes("/") ? "½" : s);
   });
 }
+function livingPT(p) {
+  const pw = R.powerOf(p), tg = R.toughnessOf(p);
+  const boosted = pw !== p.power || tg !== p.toughness;
+  return h("span", { class: `c-pt${boosted ? " boosted" : ""}`, title: boosted ? `Base ${p.power}/${p.toughness}, with attachments ${pw}/${tg}` : null }, `${pw}/${tg}`);
+}
+
 function cardEl(name, { onclick, label, living } = {}) {
   const c = getCard(name);
   const frame = living ? frameClass({ colors: living.colors, land: false }) : frameClass(c);
@@ -798,7 +804,7 @@ function cardEl(name, { onclick, label, living } = {}) {
       h("span", { class: "c-top" }, h("span", {}, living ? living.name : name), h("span", { class: "c-cost" }, costPips(living ? living.cost : c?.cost))),
       h("span", { class: "c-art" }, living ? living.keywords.join(", ") : ""),
       h("span", { class: "c-type" }, living ? `Living Card · Level ${living.level}` : c?.type || "Unknown card")),
-    living ? h("span", { class: "c-pt" }, `${living.power}/${living.toughness}`) : c?.pt ? h("span", { class: "c-pt" }, c.pt) : null);
+    living ? livingPT(living) : c?.pt ? h("span", { class: "c-pt" }, c.pt) : null);
   const src = living ? getCard(living.art)?.image : c?.image;
   if (src) {
     const img = h("img", { alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -956,11 +962,12 @@ function renderMat() {
     p.bank.map((m, i) => h("button", { type: "button", title: "Banked mana: click to spend", onclick: () => { p.bank.splice(i, 1); renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))));
   const track = h("div", { class: "track" },
     stepper("Hit Points", `${p.hp}/20`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { R.heal(p, 1); renderMat(); saveSoon(); }),
-    stepper("Toughness damage", `${p.dmg}/${p.toughness}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { R.applyDamage(p, 1); renderMat(); saveSoon(); }),
+    stepper("Toughness damage", `${p.dmg}/${R.toughnessOf(p)}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { const r = R.applyDamage(p, 1, getCard); if (r.equipmentFell?.length) sys(`Knocked out: ${r.equipmentFell.join(", ")} fell off. Equip it again outside combat.`); renderMat(); saveSoon(); }),
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
     p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
   p.attached ??= [];
+  R.refreshBoost(p, getCard);
   const stack = h("div", { class: "hero-stack", style: { "--n": p.attached.length } },
     p.attached.map((n, i) => {
       const el = cardEl(n, { onclick: () => inspect(n, "attached", i) });

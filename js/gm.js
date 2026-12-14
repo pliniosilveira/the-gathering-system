@@ -1,6 +1,7 @@
 // The AI Game Master: Claude through the Messages API, called from the browser with the player's own key.
 // The loop is manual so that call_test can wait for the player to reveal cards before the GM continues.
 
+import * as R from "./rules.js";
 import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.20.0/+esm";
 
 export const MODELS = [
@@ -177,7 +178,7 @@ export function tableState(app) {
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
     story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander })),
     character: {
-      name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, keywords: p.keywords,
+      name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], keywords: p.keywords,
       hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
