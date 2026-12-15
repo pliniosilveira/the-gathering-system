@@ -203,11 +203,9 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* import links and advanced setup */
+/* import links */
 .linkrow { display: flex; gap: 8px; margin-top: 8px; }
 .linkrow input { flex: 1; min-width: 0; }
-details.advanced { margin: 10px 0 4px; border: 1px dashed var(--brass-dim, #8a7444); border-radius: 8px; padding: 8px 12px; }
-details.advanced summary { cursor: pointer; font-weight: 600; }
 
 /* pile viewer */
 .pile-view { max-width: min(980px, 92vw); }

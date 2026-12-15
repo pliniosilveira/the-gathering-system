@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
-import { LocalStore, DriveStore, NeedsGoogleSignIn, DOCS, fetchPublicDoc } from "./storage.js";
+import { LocalStore, DOCS, fetchPublicDoc } from "./storage.js";
 import { GameMaster, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
@@ -58,9 +58,10 @@ Swashbuckler Extraordinaire`,
 /* ================= settings ================= */
 
 const settings = Object.assign(
-  { model: "claude-opus-5-5", effort: "medium", storage: "local", googleClientId: "", googleApiKey: "" },
+  { model: "claude-opus-5-5", effort: "medium" },
   JSON.parse(localStorage.getItem("tgs.settings") || "{}"),
 );
+for (const k of ["storage", "googleClientId", "googleApiKey"]) delete settings[k]; // left over from the removed Google Drive mode
 function saveSettings() { localStorage.setItem("tgs.settings", JSON.stringify(settings)); }
 function apiKey() { return sessionStorage.getItem("tgs.key") || localStorage.getItem("tgs.key") || ""; }
 function setKey(k, remember) {
@@ -102,19 +103,6 @@ function viewConnect(message) {
   const remember = h("input", { type: "checkbox", checked: !!localStorage.getItem("tgs.key") });
   const model = h("select", {}, MODELS.map((m) => h("option", { value: m.id, selected: m.id === settings.model }, m.label)));
   const effort = h("select", {}, [["low", "Low: fastest, cheapest"], ["medium", "Medium (recommended)"], ["high", "High: most careful"]].map(([v, l]) => h("option", { value: v, selected: v === settings.effort }, l)));
-  const clientId = h("input", { value: settings.googleClientId, placeholder: "1234…apps.googleusercontent.com", spellcheck: "false" });
-  const gKey = h("input", { value: settings.googleApiKey, placeholder: "AIza… (optional)", spellcheck: "false" });
-  const useDrive = h("input", { type: "checkbox", checked: settings.storage === "drive" });
-  const storage = h("details", { class: "advanced", open: settings.storage === "drive" },
-    h("summary", {}, "Advanced: let the GM write straight into Google Drive"),
-    h("p", { class: "hint" }, "Needs a one-time Google Cloud setup (about 10 minutes). Without it, the GM saves its notes in this browser and you copy them into your docs with one click."),
-    h("label", { class: "field" }, h("span", {}, useDrive, " Save campaigns to my Google Drive")));
-  const googleBox = h("div", { class: "fields" },
-    field("Google OAuth Client ID", clientId, h("span", {}, "One-time setup, about 5 minutes: ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#advanced-let-the-gm-write-straight-into-google-drive", target: "_blank", rel: "noopener" }, "how to get one")), true),
-    field("Google API key (only to import existing docs)", gKey, h("span", {}, "Lets you pick docs you already have in Drive. ", h("a", { href: "https://github.com/pliniosilveira/the-gathering-system#pick-existing-docs-from-drive-optional", target: "_blank", rel: "noopener" }, "How to get one")), true));
-  storage.append(googleBox);
-  const syncGoogle = () => { googleBox.hidden = !useDrive.checked; };
-  useDrive.addEventListener("change", syncGoogle);
   const err = h("div");
   const go = h("button", { class: "btn primary", type: "button" }, "Continue");
   go.addEventListener("click", async () => {
@@ -124,28 +112,10 @@ function viewConnect(message) {
     setKey(k, remember.checked);
     settings.model = model.value;
     settings.effort = effort.value;
-    settings.storage = useDrive.checked ? "drive" : "local";
-    settings.googleClientId = clientId.value.trim();
-    settings.googleApiKey = gKey.value.trim();
     saveSettings();
-    if (settings.storage === "drive") {
-      if (!/\.apps\.googleusercontent\.com$/.test(settings.googleClientId)) {
-        err.append(h("div", { class: "callout bad" }, "That does not look like a Google OAuth Client ID (it ends in .apps.googleusercontent.com)."));
-        return;
-      }
-      app.store = new DriveStore(settings.googleClientId);
-      go.disabled = true; go.textContent = "Waiting for Google…";
-      try { await app.store.signIn(); } catch (e) {
-        go.disabled = false; go.textContent = "Continue";
-        err.append(h("div", { class: "callout bad" }, `Google sign-in did not finish: ${e.message}`));
-        return;
-      }
-    } else {
-      app.store = new LocalStore();
-    }
+    app.store = new LocalStore();
     viewCampaigns();
   });
-  syncGoogle();
   paper(
     h("h1", {}, "The Gathering System"),
     h("p", { class: "lead" }, "A tabletop role-playing game played with Magic cards. Claude is your Game Master. All you need is a Claude API key."),
@@ -159,7 +129,6 @@ function viewConnect(message) {
     h("p", { class: "hint" }, "Your key stays in this browser and is sent only to api.anthropic.com. Without “remember”, it is forgotten when you close the tab."),
     h("h2", {}, "2. Campaign memory"),
     h("p", { class: "hint" }, "Campaigns are saved in this browser. To keep using Google Docs you already have, import them from a share link on the next screen."),
-    storage,
     err,
     h("div", { class: "btnrow" }, go),
     h("p", { class: "legal" }, "Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Card images and data from Scryfall."),
@@ -183,7 +152,6 @@ async function viewCampaigns() {
       h("div", {}, h("b", {}, c.name), h("br"), h("small", {}, c.modified ? `Last played ${new Date(c.modified).toLocaleString()}` : "")),
       h("button", { class: "btn primary", type: "button", onclick: (e) => { e.target.disabled = true; openCampaign(c.id).catch((err) => { e.target.disabled = false; alertBox(err); }); } }, "Open"))) : [h("p", { class: "hint" }, "No campaigns yet.")]));
   } catch (e) {
-    if (e instanceof NeedsGoogleSignIn) return viewConnect("Your Google session expired. Sign in again.");
     list.replaceChildren(h("div", { class: "callout bad" }, e.message));
   }
 }
@@ -253,7 +221,7 @@ function viewNew(pre = SAMPLE, imported = null) {
     start.disabled = true; start.textContent = "Creating the campaign…";
     try { await createCampaign(f, checked, imported, pre); } catch (e) {
       start.disabled = false; start.textContent = "Start the campaign";
-      report.append(h("div", { class: "callout bad" }, e instanceof NeedsGoogleSignIn ? "Your Google session expired. Go back and sign in again." : e.message));
+      report.append(h("div", { class: "callout bad" }, e.message));
     }
   });
 
@@ -290,16 +258,15 @@ function viewImport() {
     world_state: { label: "World notes", required: false },
   };
   const picked = {};
-  const canPick = app.store.kind === "drive" && !!settings.googleApiKey;
   const err = h("div");
   const rows = Object.entries(slots).map(([key, slot]) => {
     const status = h("span", { class: "hint" }, slot.required ? "Required" : "Optional");
     const paste = h("textarea", { hidden: true, rows: 6, placeholder: `Paste your ${slot.label.toLowerCase()} here` });
-    const set = (text, file, how, link = null) => {
-      picked[key] = { text, file, link, label: slot.label };
+    const set = (text, how, link = null) => {
+      picked[key] = { text, link, label: slot.label };
       status.textContent = `${how} · ${text.length.toLocaleString()} characters`;
     };
-    paste.addEventListener("input", () => set(paste.value, null, "Pasted"));
+    paste.addEventListener("input", () => set(paste.value, "Pasted"));
     const linkIn = h("input", { placeholder: "https://docs.google.com/document/d/…", spellcheck: "false" });
     const load = h("button", { class: "btn primary", type: "button" }, "Load");
     const loadLink = async () => {
@@ -307,25 +274,17 @@ function viewImport() {
       if (!url) return;
       err.replaceChildren();
       load.disabled = true; load.textContent = "Loading…";
-      try { set(await fetchPublicDoc(url), null, "Loaded from Google Docs", url); } catch (e) { err.append(h("div", { class: "callout bad" }, `${slot.label}: ${e.message}`)); }
+      try { set(await fetchPublicDoc(url), "Loaded from Google Docs", url); } catch (e) { err.append(h("div", { class: "callout bad" }, `${slot.label}: ${e.message}`)); }
       load.disabled = false; load.textContent = "Load";
     };
     load.addEventListener("click", loadLink);
     linkIn.addEventListener("change", loadLink);
     const upload = h("input", { type: "file", accept: ".txt,.md,text/plain,text/markdown", hidden: true });
-    upload.addEventListener("change", async () => { const file = upload.files[0]; if (file) set(await file.text(), null, `Uploaded ${file.name}`); });
-    const pick = canPick ? h("button", { class: "btn primary", type: "button", onclick: async () => {
-      err.replaceChildren();
-      try {
-        const file = await app.store.pickFile(settings.googleApiKey, `Choose your ${slot.label.toLowerCase()}`);
-        if (!file) return;
-        set(await app.store.readFile(file.id, file.mime), file, `“${file.name}” from Google Drive`);
-      } catch (e) { err.append(h("div", { class: "callout bad" }, e.message)); }
-    } }, "Pick from Google Drive") : null;
+    upload.addEventListener("change", async () => { const file = upload.files[0]; if (file) set(await file.text(), `Uploaded ${file.name}`); });
     return h("div", { class: "item", style: { "flex-direction": "column", "align-items": "stretch" } },
       h("div", { style: { display: "flex", "justify-content": "space-between", gap: "10px", "flex-wrap": "wrap", "align-items": "center" } },
         h("div", {}, h("b", {}, slot.label), h("br"), status),
-        h("div", { class: "btnrow" }, pick,
+        h("div", { class: "btnrow" },
           h("button", { class: "btn", type: "button", onclick: () => upload.click() }, "Upload a file"),
           h("button", { class: "btn", type: "button", onclick: () => { paste.hidden = !paste.hidden; } }, "Paste text"), upload)),
       h("div", { class: "linkrow" }, linkIn, load),
@@ -363,7 +322,6 @@ function viewImport() {
     h("h1", {}, "Import an existing campaign"),
     h("p", { class: "lead" }, "Bring the character sheet and campaign log you already keep. Claude reads them to set up your character, and the GM picks the story up where your log ends."),
     h("div", { class: "callout" }, h("b", {}, "Using Google Docs? "), "In each doc click ", h("b", {}, "Share → General access → Anyone with the link"), ", copy the link and paste it below. The page only reads your docs; it never changes them. After each scene the GM's new notes wait under ", h("b", {}, "Campaign memory"), ", ready to copy into your doc. Next session the page reads your docs again."),
-    canPick ? h("p", { class: "hint" }, "Files you pick from Drive stay where they are. The GM adds new entries to them after each scene and never replaces what you wrote.") : null,
     h("div", { class: "list" }, rows),
     err,
     h("div", { class: "btnrow" }, read, h("button", { class: "btn", type: "button", onclick: () => viewCampaigns() }, "Back")),
@@ -437,7 +395,7 @@ async function createCampaign(f, checked, imported, pre) {
     memoryQueue: [],
     chat: { messages: [], held: [] },
     protectedDocs: imported ? Object.keys(imported).filter((k) => imported[k]?.text) : [],
-    sources: Object.fromEntries(Object.entries(imported || {}).filter(([, v]) => v?.link && !v.file).map(([k, v]) => [k, v.link])),
+    sources: Object.fromEntries(Object.entries(imported || {}).filter(([, v]) => v?.link).map(([k, v]) => [k, v.link])),
     unsynced: {},
   };
   const docs = {
@@ -445,9 +403,7 @@ async function createCampaign(f, checked, imported, pre) {
     world_state: imported?.world_state?.text || "Nothing recorded yet.",
     characters: imported?.characters?.text || characterSheet(state),
   };
-  const existing = {};
-  for (const [k, v] of Object.entries(imported || {})) if (v?.file) existing[k] = v.file;
-  const { id } = await app.store.createCampaign(name, state, docs, existing);
+  const { id } = await app.store.createCampaign(name, state, docs);
   await enterGame(id, state, docs, imported ? "imported" : "fresh");
 }
 
@@ -457,7 +413,6 @@ async function openCampaign(id) {
   const docs = {};
   for (const k of Object.keys(DOCS)) {
     try { docs[k] = await app.store.readDoc(id, k, state); } catch (e) {
-      if (e instanceof NeedsGoogleSignIn) throw e;
       docs[k] = `(Could not read this document: ${e.message})`;
     }
   }
@@ -727,8 +682,8 @@ const handlers = {
         return { saved: true };
       } catch (e) {
         app.state.memoryQueue.push({ doc, mode, text, heading });
-        setSave("auth", e instanceof NeedsGoogleSignIn ? "Reconnect Google" : "Memory not saved");
-        sys(`Could not write to ${DOCS[doc]} yet (${e.message}). It will be written when the connection is back.`);
+        setSave("error", "Memory not saved");
+        sys(`Could not write to ${DOCS[doc]} yet (${e.message}). It will be written at the next save.`);
         return { saved: false, queued: true };
       }
     },
@@ -1362,9 +1317,8 @@ function editCharacter() {
 }
 
 $("memChip").addEventListener("click", async () => {
-  const links = app.state.drive?.docLinks;
   const body = h("div", { class: "info" }, h("h3", {}, "Campaign memory"),
-    h("div", { class: "note" }, app.state.sources && Object.keys(app.state.sources).length ? "Your linked Google Docs are read again at the start of each session. Paste the GM's new notes at the end of each doc; notes you have not pasted yet are kept here and still reach the GM." : links ? "The GM read these Google Docs when the session started and writes to them at the end of each scene. You can edit them by hand; changes reach the GM next session." : "Stored in this browser. The GM read them when the session started."));
+    h("div", { class: "note" }, app.state.sources && Object.keys(app.state.sources).length ? "Your linked Google Docs are read again at the start of each session. Paste the GM's new notes at the end of each doc; notes you have not pasted yet are kept here and still reach the GM." : "Stored in this browser. The GM read them when the session started."));
   for (const [k, title] of Object.entries(DOCS)) {
     const src = app.state.sources?.[k];
     if (src) {
@@ -1383,14 +1337,10 @@ $("memChip").addEventListener("click", async () => {
         h("div", { class: "btnrow" }, copy, done, h("a", { class: "btn", href: src, target: "_blank", rel: "noopener noreferrer" }, "Open your doc")));
       continue;
     }
-    if (links?.[k]) body.append(h("a", { class: "btn", href: links[k], target: "_blank", rel: "noopener noreferrer" }, `Open “${title}” in Google Docs`));
-    else {
-      let text = "";
-      try { text = await app.store.readDoc(app.id, k, app.state); } catch (e) { text = e.message; }
-      body.append(h("div", { class: "zone-label" }, title), h("div", { class: "oracle" }, text || "(empty)"));
-    }
+    let text = "";
+    try { text = await app.store.readDoc(app.id, k, app.state); } catch (e) { text = e.message; }
+    body.append(h("div", { class: "zone-label" }, title), h("div", { class: "oracle" }, text || "(empty)"));
   }
-  if (links?.folder) body.append(h("a", { class: "note", href: links.folder, target: "_blank", rel: "noopener noreferrer" }, "Open the campaign folder in Google Drive"));
   body.append(h("div", { class: "btnrow" }, act("Close", () => {})));
   openSheet(body);
 });
@@ -1421,11 +1371,11 @@ $("settingsChip").addEventListener("click", () => {
 let saveTimer = null, saving = false;
 function setSave(kind, text) {
   const chip = $("saveChip");
-  const dot = { saved: "on", pending: "busy", auth: "off", error: "off" }[kind];
-  chip.className = "chip" + (kind === "auth" || kind === "error" ? " warn" : "");
-  chip.replaceChildren(h("span", { class: `dot ${dot}` }), text || { saved: `Saved · ${app.store?.label}`, pending: "Saving…", auth: "Reconnect Google", error: "Not saved" }[kind]);
-  chip.onclick = kind === "auth" ? async () => { try { await app.store.signIn(); await saveNow(); } catch (e) { setSave("auth", `Reconnect Google (${e.message})`); } } : null;
-  chip.style.cursor = kind === "auth" ? "pointer" : "";
+  const dot = { saved: "on", pending: "busy", error: "off" }[kind];
+  chip.className = "chip" + (kind === "error" ? " warn" : "");
+  chip.replaceChildren(h("span", { class: `dot ${dot}` }), text || { saved: `Saved · ${app.store?.label}`, pending: "Saving…", error: "Not saved" }[kind]);
+  chip.onclick = kind === "error" ? () => saveNow() : null; // click to try again
+  chip.style.cursor = kind === "error" ? "pointer" : "";
 }
 function saveSoon() { if (!app.state) return; clearTimeout(saveTimer); setSave("pending"); saveTimer = setTimeout(saveNow, 1500); }
 async function saveNow() {
@@ -1441,12 +1391,12 @@ async function saveNow() {
     }
     setSave("saved");
   } catch (e) {
-    setSave(e instanceof NeedsGoogleSignIn ? "auth" : "error", e instanceof NeedsGoogleSignIn ? "Reconnect Google" : `Not saved: ${e.message}`);
+    setSave("error", `Not saved: ${e.message}`);
   } finally {
     saving = false;
   }
 }
-window.addEventListener("beforeunload", () => { if (app.state && app.store?.kind === "local") app.store.saveState(app.id, app.state); });
+window.addEventListener("beforeunload", () => { if (app.state && app.store) app.store.saveState(app.id, app.state); });
 
 function renderAll() { if (!app.state) return; renderCast(); renderTray(); renderMat(); renderOptions(); renderQueued(); renderThinking(); }
 
