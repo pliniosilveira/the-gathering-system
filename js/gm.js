@@ -208,7 +208,7 @@ export function buildSystem(rulebook) {
 - The player must understand a test before revealing cards. Narrate up to the moment of uncertainty, then explain the test in call_test's briefing: the attempt, the reason for the color, DC and any Advantage or Disadvantage, and what is at stake either way. The briefing appears right after your narration, so do not say the same things in both.
 - Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). If the result has player_adjustment, the player changed the total by hand (adjustment_reason says why, when given): accept the result as final, like a fellow player at the table. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
 - <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
-- The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card.
+- The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card. When a creature lists equipped cards, the page already adds their printed Power and Toughness: use power_with_equipment and toughness_with_equipment, never add them to its base numbers, and apply the other printed effects yourself.
 - Rewards: Treasure with adjust_player, cards (including the land of a place they conquer) with give_card. Level ups only at major milestones: tell the player, and they edit their character.
 
 # Combat (rulebook section 5)
@@ -233,19 +233,24 @@ export function tableState(app) {
   const p = app.state.player;
   const s = app.state;
   const hint = R.combatHint(s);
+  const worn = (on, t) => {
+    const equipped = R.wornBy(p, on);
+    return equipped.length ? { equipped, ...(t ? { power_with_equipment: R.cardPower(t), toughness_with_equipment: R.cardToughness(t), conditional_equipment_bonuses: t.boost?.unsure || [] } : {}) } : {};
+  };
+  const wearers = p.battlefield.map((n) => ({ creature: n, ...worn(R.cardHost(n)) })).filter((w) => w.equipped);
   return {
     mode: s.combat ? `combat, turn ${s.turn}` : "exploration",
     ...(s.combat ? { combat_reminder: COMBAT_REMINDER } : {}),
     ...(hint ? { warning: hint } : {}),
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
-    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.ally ? { ally: true } : {}) })),
+    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.ally ? { ally: true } : {}), ...worn(t.id, t) })),
     character: {
       name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], power_toughness_bonus: p.bonus || { power: 0, toughness: 0 }, keywords: p.keywords,
       hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
       banked_mana: p.bank.join(""),
-      hand: p.hand, battlefield: p.battlefield, attached_to_living_card: p.attached || [], graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
+      hand: p.hand, battlefield: p.battlefield, attached_to_living_card: p.attached || [], ...(wearers.length ? { equipped_creatures_on_battlefield: wearers } : {}), graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
       reserve: p.reserve,
     },
   };

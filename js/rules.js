@@ -344,6 +344,34 @@ export function refreshBoost(p, getCard) {
   return p.boost;
 }
 
+/* Equipment and Auras on the player's other creatures. The card stays in p.battlefield, so rests, the end of combat and
+   backups treat it like any permanent; p.worn only records who has it: {name, on}. `on` is a table card's id or cardHost(name). */
+export const cardHost = (name) => `card:${name}`;
+export const wornBy = (p, on) => (p.worn || []).filter((w) => w.on === on).map((w) => w.name);
+export const hostOf = (p, name) => (p.worn || []).find((w) => w.name === name)?.on || null;
+export function unequip(p, name) { p.worn = (p.worn || []).filter((w) => w.name !== name); }
+
+/** Puts a card from any of the player's zones on a creature. Returns true when the card was found. */
+export function equipTo(p, name, from, on) {
+  if (on === cardHost(name)) return false;
+  if (from === "battlefield" ? !p.battlefield.includes(name) : !moveCard(p, name, from, "battlefield")) return false;
+  unequip(p, name);
+  p.worn.push({ name, on });
+  return true;
+}
+
+/** Forgets links whose card or creature is gone (the card stays where it is) and recomputes the table creatures' boosts. */
+export function refreshWorn(p, table, getCard) {
+  const hosts = new Set([...table.filter((t) => t.ally).map((t) => t.id), ...p.battlefield.map(cardHost)]);
+  p.worn = (p.worn || []).filter((w) => p.battlefield.includes(w.name) && hosts.has(w.on));
+  for (const t of table) {
+    const names = wornBy(p, t.id);
+    if (names.length) t.boost = attachmentBoost(names, getCard, p); else delete t.boost;
+  }
+}
+export const cardPower = (t) => (t.power == null ? null : Math.max(0, t.power + (t.boost?.power || 0)));
+export const cardToughness = (t) => (t.toughness == null ? null : Math.max(0, t.toughness + (t.boost?.toughness || 0)));
+
 // bonus: a Power/Toughness change set by hand or by the GM (a pump spell, a curse, anything the page does not compute).
 export const powerOf = (p) => Math.max(0, p.power + (p.boost?.power || 0) + (p.bonus?.power || 0));
 export const toughnessOf = (p) => Math.max(1, p.toughness + (p.boost?.toughness || 0) + (p.bonus?.toughness || 0));
@@ -476,7 +504,7 @@ export function endCombat(p, getCard, rng = Math.random) {
 
 /** Enemies on the story table that have taken damage and are still standing. */
 export function woundedStanding(table) {
-  return table.filter((t) => t.dmg > 0 && (t.toughness == null || t.dmg < t.toughness));
+  return table.filter((t) => t.dmg > 0 && (t.toughness == null || t.dmg < cardToughness(t)));
 }
 
 /** A nudge for the GM when a fight is going on while combat mode is off, or null. */
@@ -512,6 +540,7 @@ export function moveCard(p, name, from, to, rng = Math.random) {
   const src = sources.find((z) => z.includes(name));
   if (!src) return false;
   src.splice(src.indexOf(name), 1);
+  if (from === "battlefield") unequip(p, name);
   p[to].push(name);
   if (to === "grimoire") shuffle(p.grimoire, rng);
   return true;

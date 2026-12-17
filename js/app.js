@@ -650,9 +650,9 @@ const handlers = {
       if (i.caption) t.caption = i.caption;
       if (typeof i.ally === "boolean") t.ally = i.ally;
       renderAll();
-      const out = t.toughness != null && t.dmg >= t.toughness;
+      const out = t.toughness != null && t.dmg >= R.cardToughness(t);
       const hint = i.damage ? R.combatHint(s) : null;
-      return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
+      return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, ...(t.boost ? { power_with_equipment: R.cardPower(t), toughness_with_equipment: R.cardToughness(t) } : {}), tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
     },
     call_test(i, id) {
       // The open test is part of the saved campaign: its revealed cards have left the Grimoire, so a reload must bring it back.
@@ -906,10 +906,10 @@ function tableCard(t) {
   if (t.tapped) el.classList.add("tapped");
   if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
   if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
-  if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${t.power}/${t.toughness}`));
-  const out = t.toughness != null && t.dmg >= t.toughness;
+  if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${R.cardPower(t)}/${R.cardToughness(t)}`));
+  const out = t.toughness != null && t.dmg >= R.cardToughness(t);
   if (out) el.classList.add("down");
-  return wrap(el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : ""));
+  return wrap(t.ally ? wearer(el, t.id, t.name) : el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : ""));
 }
 
 /* ---------- destiny test tray ---------- */
@@ -1068,7 +1068,53 @@ function draggable(el, data) {
 function canDrop(d, target) {
   if (!d || app.test) return false;
   if (d.kind === "table") return target === "table" || target === "battlefield";
-  return !!R.ZONES[target] && target !== d.zone;
+  return !!R.ZONES[target] && (target !== d.zone || !!d.worn); // dropping worn equipment on the Battlefield takes it off
+}
+/** A creature the player controls, with what it wears fanned out behind it. Equipment and Auras can be dropped on it. */
+function wearer(el, on, name) {
+  const p = P();
+  const stack = fan(R.wornBy(p, on).map((n) => {
+    const gear = draggable(cardEl(n, { onclick: () => inspect(n, "battlefield", p.battlefield.indexOf(n)) }), { kind: "player", zone: "battlefield", name: n, worn: true });
+    gear.title = `${n}, on ${name}`;
+    return gear;
+  }), el);
+  const fits = (d) => d?.kind === "player" && !app.test && attachable(getCard(d.name)) && R.hostOf(p, d.name) !== on && on !== R.cardHost(d.name);
+  stack.addEventListener("dragover", (e) => {
+    if (!fits(dragging)) return;
+    e.preventDefault();
+    e.stopPropagation(); // the creature takes the card, not the zone around it
+    e.dataTransfer.dropEffect = "move";
+    document.querySelectorAll(".drop-over").forEach((x) => { if (x !== stack) x.classList.remove("drop-over"); });
+    stack.classList.add("drop-over");
+  });
+  stack.addEventListener("dragleave", (e) => { if (!stack.contains(e.relatedTarget)) stack.classList.remove("drop-over"); });
+  stack.addEventListener("drop", (e) => {
+    const d = dragging;
+    if (!fits(d)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragging = null;
+    equipCreature(d.name, d.zone, on, name);
+    renderAll();
+    saveSoon();
+  });
+  return stack;
+}
+/** Cards tucked behind another. Later ones are drawn in front, so each sits lower and leaves the name above it in view. */
+function fan(behind, front) {
+  behind.forEach((el, i) => { el.classList.add("attached"); el.style.setProperty("--i", i); });
+  return h("div", { class: "hero-stack", style: { "--n": behind.length } }, behind, front);
+}
+/** The player's creatures that can wear something: their own cards and the ones the GM runs for them. */
+function wearers() {
+  const s = app.state;
+  return [...P().battlefield.filter((n) => getCard(n)?.creature).map((n) => ({ on: R.cardHost(n), name: n })),
+    ...s.table.filter((t) => t.ally).map((t) => ({ on: t.id, name: t.name }))];
+}
+function equipCreature(name, from, on, creature) {
+  if (!R.equipTo(P(), name, from, on)) return;
+  const who = on.startsWith("card:") ? `[${creature}]` : `[${creature}] (${on})`;
+  event(`Attached [${name}]${from === "battlefield" ? "" : ` from my ${R.ZONES[from]}`} to ${who}.`);
 }
 function dropTarget(el, target) {
   el.classList.add("droppable");
@@ -1091,6 +1137,9 @@ function dropCard(d, target) {
     if (!t || !!t.ally === ally) return;
     t.ally = ally;
     event(ally ? `${t.name} (${t.id}) is under my control: moved it to my Battlefield.` : `${t.name} (${t.id}) is not under my control: moved it back to the story table.`);
+  } else if (d.worn && target === "battlefield") {
+    R.unequip(P(), d.name);
+    event(`Took [${d.name}] off its creature; it stays on my Battlefield.`);
   } else {
     if (!R.moveCard(P(), d.name, d.zone, target)) return;
     const what = d.zone === "grimoire" ? `the top card of my Grimoire, [${d.name}],` : `[${d.name}]`;
@@ -1103,10 +1152,11 @@ function renderMat() {
   const p = P(), s = app.state;
   const zones = [];
   p.attached ??= [];
+  R.refreshWorn(p, s.table, getCard);
   R.refreshBoost(p, getCard); // before the Living Card is drawn, so its Power/Toughness is current
   // command zone
   let [z, c] = zone("Command zone", "your Living Card", false, "attached");
-  const hero = cardEl(p.art || "", { living: p, onclick: () => { p.tapped = !p.tapped; event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card."); renderMat(); } });
+  const hero = cardEl(p.art || "", { living: p, label: `${p.name}, your Living Card: open the character sheet`, onclick: characterView });
   if (p.tapped) hero.classList.add("tapped");
   if (p.down) hero.classList.add("down");
   const pool = h("div", { class: "pool" },
@@ -1119,14 +1169,11 @@ function renderMat() {
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
     p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
-  const stack = h("div", { class: "hero-stack", style: { "--n": p.attached.length } },
-    p.attached.map((n, i) => {
-      const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
-      el.classList.add("attached");
-      el.style.setProperty("--i", p.attached.length - 1 - i);
-      el.title = `${n}, attached to you`;
-      return el;
-    }), hero);
+  const stack = fan(p.attached.map((n, i) => {
+    const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
+    el.title = `${n}, attached to you`;
+    return el;
+  }), hero);
   c.className = "hero";
   c.append(stack, track);
   zones.push(z);
@@ -1135,7 +1182,16 @@ function renderMat() {
   // Tokens and creatures the player controls that the GM placed (t.ally) share the Battlefield with the player's own cards.
   const mine = s.table.filter((t) => t.ally);
   if (!p.battlefield.length && !mine.length) c.append(h("div", { class: "empty-slot" }, "Cast a card from your hand"));
-  p.battlefield.forEach((n, i) => c.append(draggable(cardEl(n, { onclick: () => inspect(n, "battlefield", i) }), { kind: "player", zone: "battlefield", name: n })));
+  p.battlefield.forEach((n, i) => {
+    if (R.hostOf(p, n)) return; // drawn with the creature that has it
+    const el = draggable(cardEl(n, { onclick: () => inspect(n, "battlefield", i) }), { kind: "player", zone: "battlefield", name: n });
+    const card = getCard(n);
+    if (!card?.creature) return c.append(el);
+    const b = R.attachmentBoost(R.wornBy(p, R.cardHost(n)), getCard, p);
+    const [pow, tou] = (card.pt || "").split("/").map(Number);
+    if ((b.power || b.toughness) && Number.isFinite(pow) && Number.isFinite(tou)) el.append(h("span", { class: "badge ptb" }, `${Math.max(0, pow + b.power)}/${Math.max(0, tou + b.toughness)}`));
+    c.append(wearer(el, R.cardHost(n), n));
+  });
   for (const t of mine) c.append(tableCard(t));
   zones.push(z);
   // hand
@@ -1164,6 +1220,7 @@ function renderMat() {
   $("btnTurn").hidden = !s.combat;
   $("btnTurn").textContent = s.turn === 0 ? "Begin turn 1" : "Next turn";
   $("btnRecharge").hidden = s.combat;
+  $("btnTap").textContent = p.tapped ? "Untap my card" : "Tap my card";
   // Rests are meant for outside combat, but the table trusts the player: nothing is locked.
   $("matNote").textContent = s.combat ? `Combat · turn ${s.turn} · about ${s.turn * 15} minutes in` : "Exploration: your hand stays fixed until a rest.";
   const chip = $("modeChip");
@@ -1200,7 +1257,8 @@ $("btnBreath").addEventListener("click", () => {
   renderMat();
 });
 $("btnDeck").addEventListener("click", editGrimoire);
-$("btnChar").addEventListener("click", editCharacter);
+$("btnChar").addEventListener("click", characterView);
+$("btnTap").addEventListener("click", () => { toggleTap(); renderMat(); saveSoon(); });
 $("modeChip").addEventListener("click", () => {
   if (app.state.combat) { endCombatNow(); event("Ended combat by hand."); }
   else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); banner("⚔ Combat begins (started by hand). Press “Begin turn 1” on your playmat when your turn comes."); event("Started combat by hand."); renderAll(); }
@@ -1246,6 +1304,7 @@ function inspect(name, where, idx) {
     if (c?.land) row.append(act("Play this land", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Played the land [${name}] (Global Landfall triggers for everyone).`); }, "btn primary"));
     else if (attachable(c)) {
       row.append(act("Cast and attach to me", () => { p.hand.splice(idx, 1); (p.attached ??= []).push(name); event(`Cast [${name}] (${c.cost || "no cost"}) and attached it to my Living Card.`); }, "btn primary"));
+      for (const w of wearers()) row.append(act(`Cast and attach to ${w.name}`, () => { event(`Cast [${name}] (${c.cost || "no cost"}).`); equipCreature(name, "hand", w.on, w.name); }));
       row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield, not attached.`); }));
     }
     else if (permanent) row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield.`); }, "btn primary"));
@@ -1254,8 +1313,12 @@ function inspect(name, where, idx) {
   }
   if (where === "battlefield" && attachable(c)) {
     row.append(act(c.equipment ? "Equip to me" : "Attach to me", () => { p.battlefield.splice(idx, 1); (p.attached ??= []).push(name); event(`${c.equipment ? "Equipped" : "Attached"} [${name}] to my Living Card.`); }, "btn primary"));
+    const on = R.hostOf(p, name);
+    for (const w of wearers()) if (w.on !== on && w.on !== R.cardHost(name)) row.append(act(`${c.equipment ? "Equip" : "Attach"} to ${w.name}`, () => equipCreature(name, "battlefield", w.on, w.name)));
+    if (on) row.append(act("Unattach (stays on the battlefield)", () => { R.unequip(p, name); event(`Took [${name}] off its creature; it stays on my Battlefield.`); }));
   }
   if (where === "attached") {
+    for (const w of wearers()) row.append(act(`Move to ${w.name}`, () => equipCreature(name, "attached", w.on, w.name)));
     row.append(act("Unattach (stays on the battlefield)", () => { p.attached.splice(idx, 1); p.battlefield.push(name); event(`Unattached [${name}] from my Living Card.`); }));
     row.append(act("Send to Graveyard", () => { p.attached.splice(idx, 1); p.graveyard.push(name); event(`[${name}] was removed from my Living Card and went to my Graveyard.`); }));
     row.append(act("Return to hand", () => { p.attached.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] from my Living Card to my hand.`); }));
@@ -1306,7 +1369,7 @@ function inspectTable(id, before = null) {
     act("Remove from play", () => { app.state.table.splice(app.state.table.indexOf(t), 1); event(`Removed ${t.name} (${t.id}) from the table by hand.`); }),
     act(t.ally ? "Move to the story table" : "Move to my Battlefield", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is under my control: moved it to my Battlefield.` : `${t.name} (${t.id}) is not under my control: moved it back to the story table.`); }),
     act("Close", () => {}));
-  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
+  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.boost ? ` · ${R.cardPower(t)}/${R.cardToughness(t)} with ${R.wornBy(P(), t.id).join(", ")}` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
 }
 
 /** Shows every card in a pile. With shuffle, the cards are listed by name (not deck order) and the pile is shuffled on close. */
@@ -1346,6 +1409,60 @@ function editGrimoire() {
       h("div", { class: "btnrow" }, act("Done", () => {}, "btn primary"))));
   };
   render();
+}
+
+function toggleTap() {
+  const p = P();
+  p.tapped = !p.tapped;
+  event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card.");
+}
+
+/** The full character sheet: every number on the Living Card and where it comes from. */
+function characterView() {
+  const p = P();
+  R.refreshBoost(p, getCard);
+  const info = R.levelInfo(p.level);
+  const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.attached, ...p.exile, ...p.fatigueExile];
+  const mana = deck.reduce((sum, n) => sum + R.cardValue(getCard(n)), 0);
+  const gear = p.attached.map((n) => ({ n, c: getCard(n), b: R.attachmentBoost([n], getCard, p) }));
+  const sum = (key, total) => {
+    const parts = [`${p[key]} base`, ...gear.filter((g) => g.b[key]).map((g) => `${sign(g.b[key])} ${g.n}`)];
+    if (p.bonus?.[key]) parts.push(`${sign(p.bonus[key])} other effects`);
+    return h("span", {}, h("b", {}, total), parts.length > 1 ? ` = ${parts.join(" ")}` : "");
+  };
+  const pips = (list, spent = []) => list.length ? h("span", { class: "pool" }, list.map((m, i) => h("span", { class: spent[i] ? "spent" : "" }, h("span", { class: `pip pip-${m}` }, m)))) : "none";
+  const row = (label, value) => [h("dt", {}, label), h("dd", {}, value)];
+  const section = (title, ...kids) => [h("div", { class: "zone-label" }, title), ...kids];
+  const status = [p.down ? `knocked out (recast for ${R.recastCost(p)})` : "standing", p.tapped ? "tapped" : "untapped", p.falls ? `knocked out ${p.falls} time(s) this combat` : null].filter(Boolean).join(", ");
+  openSheet(h("div", { class: "big" }, cardEl(p.art || "", { living: p })),
+    h("div", { class: "info" },
+      h("h3", {}, p.name),
+      h("div", {}, `Level ${p.level} Living Card · `, costPips(p.cost)),
+      h("dl", { class: "stats" },
+        row("Power", sum("power", R.powerOf(p))),
+        row("Toughness", sum("toughness", R.toughnessOf(p))),
+        row("Toughness damage", `${p.dmg} of ${R.toughnessOf(p)}`),
+        row("Hit Points", `${p.hp} of ${R.MAX_HP}`),
+        row("Status", status),
+        row("Keywords", p.keywords.join(", ") || "none"),
+        row("Innate mana", pips(p.innate, p.spent)),
+        row("Extra mana", pips(p.bank)),
+        row("Treasure", p.treasure)),
+      section("Attached to you",
+        ...(gear.length ? gear.map(({ n, c, b }, i) => h("div", { class: "gear" },
+          h("button", { class: "btn small", type: "button", onclick: () => inspect(n, "attached", i) }, n),
+          h("div", { class: "oracle" }, c?.text || "No rules text."),
+          b.unsure.length ? h("div", { class: "note" }, "Part of this bonus depends on the situation, so it is not in the numbers above. Add it with Edit character.") : null))
+          : [h("div", { class: "note" }, "Nothing yet. Drag an Equipment or Aura onto your card.")])),
+      section("Grimoire", h("dl", { class: "stats" },
+        row("Mana Budget", `${mana} of ${info.budget}`),
+        row("Highest CMC allowed", info.cap),
+        row("Critical Success", p.crit.success),
+        row("Critical Failure", p.crit.failure))),
+      h("div", { class: "btnrow" },
+        act(p.tapped ? "Untap" : "Tap", toggleTap, "btn primary"),
+        h("button", { class: "btn", type: "button", onclick: editCharacter }, "Edit character"),
+        act("Close", () => {}))));
 }
 
 function editCharacter() {

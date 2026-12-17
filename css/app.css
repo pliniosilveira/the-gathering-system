@@ -243,7 +243,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .hero-stack > .card { position: relative; z-index: 2; }
 .hero-stack > .card.attached { position: absolute; left: 0; top: calc(var(--i) * var(--cw) * .2); z-index: 1; }
 .hero-stack > .card.attached:hover { z-index: 3; }
-.card.living .c-pt.boosted { color: #1f6b2a; font-weight: 700; box-shadow: 0 0 0 2px #4caf50 inset; }
+.card.living .c-pt.boosted { color: #9be395; font-weight: 700; box-shadow: 0 0 0 2px #4caf50 inset; }
 .btn.small { padding: 4px 9px; font-size: 16px; }
 .move { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: 6px; }
 .pool .addmana { width: 1.3em; height: 1.3em; border-radius: 50%; border: 1px dashed var(--stitch); color: var(--chalk); font-size: 17px; line-height: 1; }
@@ -251,3 +251,11 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 body.is-dragging .droppable { outline: 1px dashed rgba(205, 165, 82, .35); outline-offset: 2px; }
 [draggable="true"] { cursor: grab; }
 .sheet .track { color: var(--chalk); max-width: 320px; }
+
+/* character sheet */
+.stats { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+.stats dt { color: var(--dust); }
+.stats dd { margin: 0; }
+.gear { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.gear .oracle { width: 100%; }
+.pool .spent .pip { opacity: .25; }

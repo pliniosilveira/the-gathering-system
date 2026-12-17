@@ -298,3 +298,30 @@ test("Conqueror's Flail counts colors among permanents; a manual bonus adds on t
   p.bonus = { power: 1, toughness: -1 };
   assert.deepEqual([R.powerOf(p), R.toughnessOf(p)], [4, 2]);
 });
+
+test("equipment on another creature stays in the player's cards, boosts it, and comes off when either leaves", () => {
+  const text = "Equipped creature gets +2/+1.";
+  const get = (n) => (n === "Axe" ? { name: n, equipment: true, text } : getCard(n));
+  const p = player([]);
+  p.hand = ["Axe"]; p.battlefield = ["Bolt Bend"];
+  const drac = { id: "t3", name: "Dragon Hatchling", ally: true, power: 0, toughness: 1, dmg: 1 };
+  assert.ok(R.equipTo(p, "Axe", "hand", "t3"));
+  R.refreshWorn(p, [drac], get);
+  assert.deepEqual([p.hand, p.battlefield], [[], ["Bolt Bend", "Axe"]]);
+  assert.deepEqual([R.cardPower(drac), R.cardToughness(drac)], [2, 2]);
+  assert.equal(R.woundedStanding([drac]).length, 1);
+
+  assert.ok(R.equipTo(p, "Axe", "battlefield", R.cardHost("Bolt Bend"))); // moves to another creature
+  R.refreshWorn(p, [drac], get);
+  assert.equal(R.cardPower(drac), 0);
+  assert.deepEqual(R.wornBy(p, R.cardHost("Bolt Bend")), ["Axe"]);
+
+  R.moveCard(p, "Bolt Bend", "battlefield", "graveyard"); // the wearer dies: the equipment stays in play
+  R.refreshWorn(p, [drac], get);
+  assert.deepEqual([p.battlefield, p.worn], [["Axe"], []]);
+
+  R.equipTo(p, "Axe", "battlefield", "t3");
+  R.moveCard(p, "Axe", "battlefield", "attached");
+  assert.deepEqual([p.attached, p.battlefield, p.worn], [["Axe"], [], []]);
+  assert.equal(R.equipTo(p, "Axe", "hand", "t3"), false); // not in that zone: nothing changes
+});
