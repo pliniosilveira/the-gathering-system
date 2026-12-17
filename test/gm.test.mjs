@@ -7,7 +7,7 @@ import { register } from "node:module";
 const stub = "data:text/javascript,export default class Anthropic {}";
 register("data:text/javascript," + encodeURIComponent(
   `export async function resolve(s, c, next) { return s.startsWith("https://") ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(s, c); }`));
-const { GameMaster, TOOLS, buildSystem, repairHistory, spokenText, storyParts, storyText } = await import("../js/gm.js");
+const { GameMaster, TOOLS, buildSystem, repairHistory, recentStory, spokenText, storyParts, storyText } = await import("../js/gm.js");
 
 const use = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
 const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump", briefing: "You try the jump. Red, DC 7." });
@@ -202,8 +202,16 @@ test("the rulebook is for people at a table; the GM guide is for the AI and name
   const fields = new Set(["table_state", "player_actions", ...JSON.stringify(TOOLS).match(/[a-z]+(?:_[a-z]+)+/g)]);
   assert.deepEqual(rulebook.match(/[a-z]+_[a-z_]+|\b(?:tool|click|button|web ?page|browser|playmat|app|AI)\b/gi), null, "no page or tool wording in the rulebook");
   for (const n of names) assert.ok(guide.includes(n), `the guide explains ${n}`);
-  const known = ["player_narration", "flavor_card", "player_adjustment", "adjustment_reason", "power_with_equipment", "toughness_with_equipment", "campaign_log", "world_state", "commander_tax"];
+  const known = ["player_narration", "flavor_card", "player_adjustment", "adjustment_reason", "power_with_equipment", "toughness_with_equipment", "campaign_log", "world_state", "commander_tax", "recent_story"];
   for (const w of guide.match(/[a-z]+(?:_[a-z]+)+/g)) assert.ok(fields.has(w) || known.includes(w), `the guide names something that does not exist: ${w}`);
   const system = buildSystem(guide, rulebook);
   assert.ok(system.includes(guide.trim()) && system.endsWith(rulebook));
+});
+
+test("a cleared conversation starts from the latest story, word for word and oldest first", () => {
+  const log = [{ who: "gm", text: "Old scene." }, { who: "you", text: "Abro a porta." }, { who: "sys", text: "Short Rest." }, { who: "gm", text: "A porta range." }];
+  assert.equal(recentStory(log), "GM: Old scene.\n\nPlayer: Abro a porta.\n\nPage: Short Rest.\n\nGM: A porta range.");
+  assert.equal(recentStory(log, 40), "Page: Short Rest.\n\nGM: A porta range."); // whole entries only, newest kept
+  assert.equal(recentStory([{ who: "gm", text: "x".repeat(50) }], 10).length, 54); // never empty
+  assert.equal(recentStory([]), "");
 });

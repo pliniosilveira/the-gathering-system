@@ -1,7 +1,7 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
 import { LocalStore, DOCS, fetchPublicDoc, makeBackup, backupFileName, readBackup, freeName } from "./storage.js";
-import { GameMaster, spokenText, storyParts, storyText, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
+import { recentStory, GameMaster, spokenText, storyParts, storyText, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
 
@@ -510,7 +510,7 @@ async function enterGame(id, state, docs, mode) {
   // The player's own card lives on the playmat; drop copies the GM put on the story table.
   state.table = (state.table || []).filter((t) => !R.isCharacterCard(state.player, t.name));
   state.chat ??= { messages: [], held: [] };
-  if (state.chat.messages.length > 160 && !state.test) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
+  if (state.chat.messages.length > 160 && !state.test) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs and the recent story carry it
   app.rulebook ??= await (await fetch("rules/rulebook.md")).text();
   app.guide ??= await (await fetch("rules/gm-guide.md")).text();
   app.gm = new GameMaster({
@@ -535,10 +535,13 @@ async function enterGame(id, state, docs, mode) {
     runGm(() => app.gm.resume(`<memory>\n${memory}\n</memory>${prot}\nThe player closed the page during this test and has now reopened the campaign and finished it. The memory above is current. Narrate the test's outcome and continue the scene.`));
     return;
   }
+  // With the conversation cleared, give the GM the last scenes as they were told.
+  const recent = !state.chat.messages.length && state.log.length
+    ? `\n<recent_story>\n${recentStory(state.log)}\n</recent_story>\nThe recent story above is the latest part of this campaign, word for word, oldest first. It already happened: stay consistent with its details, and do not narrate it again.` : "";
   const intro = {
     fresh: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis is the first session. Set the opening scene on the table, narrate it, and offer actions.`,
     imported: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis campaign was played before this table existed: the memory above is the player's own record of it. Read it closely, put the current scene on the table, recap where things stand in two or three sentences, and continue from where the log ends.`,
-    resume: `<memory>\n${memory}\n</memory>${prot}\nA new play session begins: the player reopened the campaign. Recap the situation in two or three sentences, make sure the table shows the current scene, and continue.`,
+    resume: `<memory>\n${memory}\n</memory>${prot}${recent}\nA new play session begins: the player reopened the campaign. Recap the situation in two or three sentences, make sure the table shows the current scene, and continue.`,
   }[mode];
   sys({ fresh: "Campaign created. The GM is setting the first scene…", imported: "Campaign imported. The GM is reading your files…", resume: "Session resumed. The GM is reading the campaign memory…" }[mode]);
   send(intro, { silent: true });

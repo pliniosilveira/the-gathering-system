@@ -269,6 +269,23 @@ export function spokenText(content) {
     .filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim()).join("\n\n");
 }
 
+/**
+ * The latest part of the story, word for word, from the saved log: what the player said, what the GM told and what
+ * the page reported. A new conversation starts with it, so details too small for the memory docs are not lost.
+ */
+export function recentStory(log, maxChars = 40000) {
+  const lines = [];
+  let size = 0;
+  for (let i = log.length - 1; i >= 0; i--) {
+    const { who, text } = log[i];
+    const line = `${who === "gm" ? "GM" : who === "you" ? "Player" : "Page"}: ${text}`;
+    size += line.length + 2;
+    if (size > maxChars && lines.length) break;
+    lines.unshift(line);
+  }
+  return lines.join("\n\n");
+}
+
 /** Splits story text at its card links, [Card Name] or [Card Name|words], into strings and {card, words}. */
 export function storyParts(text) {
   const out = [];
