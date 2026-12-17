@@ -189,6 +189,8 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .list { display: flex; flex-direction: column; gap: 8px; }
 .list .item { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #c7b893; border-radius: 8px; padding: 9px 12px; background: #f5eedd; }
 .list .item small { color: var(--ink-soft); }
+.list .item.loaded { border-color: var(--moss); box-shadow: inset 4px 0 0 var(--moss); }
+.list .item.loaded .status { color: #2f5a24; font-weight: 700; }
 .callout { border-left: 4px solid var(--brass); background: #f3ead4; padding: 8px 12px; font-size: 14px; border-radius: 0 6px 6px 0; }
 .callout.bad { border-color: var(--ember); background: #f6e1d8; }
 .callout.good { border-color: var(--moss); background: #e4efd9; }

@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
-import { LocalStore, DOCS, fetchPublicDoc } from "./storage.js";
+import { LocalStore, DOCS, fetchPublicDoc, makeBackup, backupFileName, readBackup, freeName } from "./storage.js";
 import { GameMaster, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
@@ -135,22 +135,60 @@ function viewConnect(message) {
   );
 }
 
-async function viewCampaigns() {
+/** Saves a campaign as a file. `state` is the live one during play, so it works even when the browser cannot save. */
+async function downloadBackup(id, name, state) {
+  const docs = {};
+  for (const k of Object.keys(DOCS)) docs[k] = await app.store.readDoc(id, k);
+  const url = URL.createObjectURL(new Blob([makeBackup(name, state, docs)], { type: "application/json" }));
+  const a = h("a", { href: url, download: backupFileName(name, today()) });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** Adds the campaign in a backup file as a new one; it never replaces a campaign that is already here. */
+async function restoreBackup(file) {
+  const b = readBackup(await file.text());
+  const name = freeName(b.name, (await app.store.listCampaigns()).map((c) => c.name));
+  b.state.campaign.name = name;
+  await app.store.createCampaign(name, b.state, b.docs);
+  return name;
+}
+
+async function viewCampaigns(restored = null) {
   const list = h("div", { class: "list" }, h("p", { class: "hint" }, "Loading campaigns…"));
+  const err = h("div");
+  const fail = (what, e) => err.replaceChildren(h("div", { class: "callout bad" }, `${what}: ${e.message}`));
+  const upload = h("input", { type: "file", accept: ".json,application/json", hidden: true });
+  upload.addEventListener("change", async () => {
+    const file = upload.files[0];
+    upload.value = ""; // so the same file can be chosen again
+    if (!file) return;
+    try { viewCampaigns(await restoreBackup(file)); } catch (e) { fail("Could not restore", e); }
+  });
   paper(
     h("h1", {}, "Your campaigns"),
-    h("p", { class: "hint" }, `Stored in: ${app.store.label}`),
+    h("p", { class: "hint" }, `Stored in: ${app.store.label}. Clearing this site's data erases them, so download a backup now and then.`),
+    restored ? h("div", { class: "callout good" }, `Restored “${restored}”.`) : null,
     list,
+    err,
     h("div", { class: "btnrow" },
       h("button", { class: "btn primary", type: "button", onclick: () => viewNew() }, "New campaign"),
       h("button", { class: "btn", type: "button", onclick: () => viewImport() }, "Import existing campaign"),
+      h("button", { class: "btn", type: "button", onclick: () => upload.click() }, "Restore from backup"), upload,
       h("button", { class: "btn", type: "button", onclick: () => viewConnect() }, "Back")),
   );
   try {
     const items = await app.store.listCampaigns();
     list.replaceChildren(...(items.length ? items.map((c) => h("div", { class: "item" },
       h("div", {}, h("b", {}, c.name), h("br"), h("small", {}, c.modified ? `Last played ${new Date(c.modified).toLocaleString()}` : "")),
-      h("button", { class: "btn primary", type: "button", onclick: (e) => { e.target.disabled = true; openCampaign(c.id).catch((err) => { e.target.disabled = false; alertBox(err); }); } }, "Open"))) : [h("p", { class: "hint" }, "No campaigns yet.")]));
+      h("div", { class: "btnrow" },
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          err.replaceChildren();
+          try { await downloadBackup(c.id, c.name, await app.store.loadState(c.id)); } catch (e) { fail("Could not make the backup", e); }
+        } }, "Download backup"),
+        h("button", { class: "btn primary", type: "button", onclick: (e) => { e.target.disabled = true; openCampaign(c.id).catch((err) => { e.target.disabled = false; alertBox(err); }); } }, "Open")))) : [h("p", { class: "hint" }, "No campaigns yet.")]));
   } catch (e) {
     list.replaceChildren(h("div", { class: "callout bad" }, e.message));
   }
@@ -260,11 +298,18 @@ function viewImport() {
   const picked = {};
   const err = h("div");
   const rows = Object.entries(slots).map(([key, slot]) => {
-    const status = h("span", { class: "hint" }, slot.required ? "Required" : "Optional");
+    const status = h("span", { class: "hint status", role: "status" }, slot.required ? "Required" : "Optional");
     const paste = h("textarea", { hidden: true, rows: 6, placeholder: `Paste your ${slot.label.toLowerCase()} here` });
+    const clear = () => {
+      delete picked[key];
+      status.textContent = slot.required ? "Required" : "Optional";
+      item.classList.remove("loaded");
+    };
     const set = (text, how, link = null) => {
+      if (!text.trim()) { clear(); return; }
       picked[key] = { text, link, label: slot.label };
-      status.textContent = `${how} · ${text.length.toLocaleString()} characters`;
+      status.textContent = `✓ ${how} · ${text.length.toLocaleString()} characters`;
+      item.classList.add("loaded");
     };
     paste.addEventListener("input", () => set(paste.value, "Pasted"));
     const linkIn = h("input", { placeholder: "https://docs.google.com/document/d/…", spellcheck: "false" });
@@ -274,14 +319,21 @@ function viewImport() {
       if (!url) return;
       err.replaceChildren();
       load.disabled = true; load.textContent = "Loading…";
-      try { set(await fetchPublicDoc(url), "Loaded from Google Docs", url); } catch (e) { err.append(h("div", { class: "callout bad" }, `${slot.label}: ${e.message}`)); }
+      try {
+        const text = await fetchPublicDoc(url);
+        set(text, "Loaded from Google Docs", url);
+        if (!text.trim()) throw new Error("This doc is empty.");
+      } catch (e) {
+        if (picked[key]?.link) clear(); // the box now holds a different link, so the doc loaded before no longer counts
+        err.append(h("div", { class: "callout bad" }, `${slot.label}: ${e.message}`));
+      }
       load.disabled = false; load.textContent = "Load";
     };
     load.addEventListener("click", loadLink);
     linkIn.addEventListener("change", loadLink);
     const upload = h("input", { type: "file", accept: ".txt,.md,text/plain,text/markdown", hidden: true });
     upload.addEventListener("change", async () => { const file = upload.files[0]; if (file) set(await file.text(), `Uploaded ${file.name}`); });
-    return h("div", { class: "item", style: { "flex-direction": "column", "align-items": "stretch" } },
+    const item = h("div", { class: "item", style: { "flex-direction": "column", "align-items": "stretch" } },
       h("div", { style: { display: "flex", "justify-content": "space-between", gap: "10px", "flex-wrap": "wrap", "align-items": "center" } },
         h("div", {}, h("b", {}, slot.label), h("br"), status),
         h("div", { class: "btnrow" },
@@ -289,6 +341,7 @@ function viewImport() {
           h("button", { class: "btn", type: "button", onclick: () => { paste.hidden = !paste.hidden; } }, "Paste text"), upload)),
       h("div", { class: "linkrow" }, linkIn, load),
       paste);
+    return item;
   });
   const read = h("button", { class: "btn primary", type: "button" }, "Read my files with Claude");
   read.addEventListener("click", async () => {
@@ -1353,7 +1406,13 @@ $("memChip").addEventListener("click", async () => {
     try { text = await app.store.readDoc(app.id, k, app.state); } catch (e) { text = e.message; }
     body.append(h("div", { class: "zone-label" }, title), h("div", { class: "oracle" }, text || "(empty)"));
   }
-  body.append(h("div", { class: "btnrow" }, act("Close", () => {})));
+  const backup = h("button", { class: "btn", type: "button" }, "Download backup");
+  backup.addEventListener("click", async () => {
+    try { await downloadBackup(app.id, app.state.campaign.name, app.state); backup.textContent = "Backup downloaded"; } catch (e) { backup.textContent = `Could not make the backup: ${e.message}`; }
+  });
+  body.append(h("div", { class: "zone-label" }, "Backup"),
+    h("div", { class: "note" }, "One file with everything: the story, your character, cards, table and memory. Restore it from the campaigns screen, in this browser or another one."),
+    h("div", { class: "btnrow" }, backup, act("Close", () => {})));
   openSheet(body);
 });
 

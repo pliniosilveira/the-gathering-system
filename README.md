@@ -21,7 +21,7 @@ Only a **Claude API key**. Claude plays the Game Master; you pay Anthropic per u
 2. Under **Limits**, set a monthly spend limit you are comfortable with.
 3. Under **API keys**, create a key and paste it into the game.
 
-Campaigns are saved in your browser. Clearing the site's data erases them, so keep your own docs as the real record (see below).
+Campaigns are saved in your browser. Clearing the site's data erases them, so download a backup now and then (see [Back up a campaign](#back-up-a-campaign)).
 
 ## Import an existing campaign
 
@@ -42,6 +42,13 @@ Claude reads them once (a few cents) and fills in your character: level, mana co
 - Each time you reopen the campaign, the page reads your docs again, so your own edits reach the GM. Notes you have not pasted yet are kept and still reach the GM.
 
 > Anyone with the link can read a doc shared this way. Don't put anything private in it.
+
+## Back up a campaign
+
+- **Save a copy:** click **Download backup** next to the campaign, or inside **Campaign memory** while you play. You get one `.json` file with everything: story, character, cards, table and memory.
+- **Bring it back:** on the campaigns screen, click **Restore from backup** and choose the file. This also moves a campaign to another browser or computer.
+
+Restoring always adds a new campaign; it never replaces one you already have. Your Claude key is not in the file, but your whole story is, so share it only with people you trust.
 
 ## How a session goes
 
@@ -64,7 +71,7 @@ Claude reads them once (a few cents) and fills in your character: level, mana co
 |---|---|
 | `js/rules.js` | The rules engine: tests, affinity, deck budget, damage, rests, combat. No network. |
 | `js/gm.js` | The Game Master: Claude Messages API with tools the GM uses to change the table. |
-| `js/storage.js` | Campaign storage in the browser, and reading Google Docs shared by link. |
+| `js/storage.js` | Campaign storage in the browser, backup files, and reading Google Docs shared by link. |
 | `js/scryfall.js` | Card lookups and images, cached in the browser. |
 | `js/app.js` | Screens, table, playmat and the test tray. |
 | `rules/rulebook.md` | The rulebook the GM follows (v4.1). |
@@ -79,7 +86,7 @@ python3 -m http.server 4174
 
 Then open `http://localhost:4174`. Add `?fake-gm` to the address to play a short scripted scene with no Claude key and no cost.
 
-Run the rules tests with Node 20 or later:
+Run the tests with Node 20 or later:
 
 ```bash
 npm test
