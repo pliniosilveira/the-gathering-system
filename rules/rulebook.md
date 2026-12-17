@@ -1,4 +1,4 @@
-# MTG RPG rulebook v4.4
+# MTG RPG rulebook v4.6
 
 ·
 
@@ -26,7 +26,7 @@ Level and mana cost: Your level equals your CMC. You start at Level 1, with a co
 
 Power (P): The damage you deal with physical attacks, in melee or at range with weapons. Attacking this way costs no mana.
 
-Toughness (T): Your first line of defense in combat. Damage marked on Toughness stays for the whole battle and clears only when combat ends (Section 5).
+Toughness (T): Your first line of defense in combat. Damage marked on Toughness stays for the whole battle and clears when combat ends (Section 5).
 
 Hit Points (HP): Your real vitality. You choose your maximum when you build the character, together with the GM. There is no fixed number: around 10 makes every fall dangerous, and 20 makes a sturdy hero. You and the GM can raise it later, for example at a level up. At 0 HP your character dies for good.
 
@@ -281,9 +281,9 @@ Keywords work as printed, with these notes.
 
 ### Toughness, knockout and Hit Points
 
-Persistent Toughness: Damage marked on Toughness does not clear at the end of the turn. It stays for the whole battle and clears only when combat ends.
+Persistent Toughness: Damage marked on Toughness does not clear at the end of the turn. It stays for the whole battle and clears when combat ends. Outside combat, it clears once the danger has passed and you can catch your breath. If a fight starts before that, you begin it already hurt.
 
-Body and Soul: Your character is both the creature and the player. While they are standing, all damage and all life loss go on Toughness first, whatever the source says: "any target", "target player" or "each opponent". Life gain restores HP, up to your maximum.
+Body and Soul: Your character is both the creature and the player. While they are standing, damage and life loss from attacks and cards go on Toughness first, whatever the card says: "any target", "target player" or "each opponent". Life gain restores HP, up to your maximum.
 
 When Toughness runs out: Common creatures and minor legendary characters die or leave the fight at once. A character with Commander status is knocked out, and all excess damage from that blow goes to their HP.
 
@@ -292,6 +292,17 @@ On the ground: Your Equipment falls off and must be equipped again when you stan
 Death: A character dies for good at 0 HP, or in a situation the story makes absolutely lethal, such as falling into lava.
 
 Enemy HP: The GM decides whether to show the exact HP of bosses and Commander-status enemies, or to describe their state instead: unhurt, bleeding, staggering, hanging by a thread.
+
+### Harm from the story
+
+Not all harm comes from attacks and cards. For traps, poison, falls, hunger and the like, the GM decides where it lands, based on the story:
+
+| The harm | Goes to | Examples |
+|---|---|---|
+| Your body can resist it, or it could knock you down | Toughness first, then HP | A falling rock, a swinging log, an explosion, a short fall |
+| It cannot be avoided or resisted, or it wears you down without knocking you over | Straight to HP | Poison in the blood, hunger, freezing cold, a draining curse |
+
+The same danger can land differently. A poisoned dart that hits a strong hero may go to Toughness; the same poison, once swallowed, goes to HP. The GM says which one it is when the harm happens.
 
 ### Card effects on characters
 
@@ -314,6 +325,12 @@ Banking while down: Mana banks between turns, so a fallen character can save up 
 Helping Hand: Allies may spend their own mana to help pay for a fallen companion's recast.
 
 Back in the fight: You stand with no damage on your Toughness, but with summoning sickness: you cannot attack on the turn you return unless you have Haste.
+
+Outside combat: You do not get up at once. You cast yourself again, as in combat: your mana cost plus the Commander Tax. With no fight to rush you, you pay it with your innate mana alone, starting from nothing, and each turn is 15 minutes. A Level 2 character pays 2 + 2 = 4 mana at 2 mana per turn: 2 turns, or 30 minutes. When you stand, that mana is spent and the tax returns to {0}. The world does not wait: the GM decides what happens in the meantime, and if a fight finds you first, you start it on the ground. A Long Rest includes the time to stand up.
+
+| Level | 1 | 2 to 8 |
+|---|---|---|
+| Time to stand up after one fall | 45 minutes | 30 minutes |
 
 ### End of combat
 

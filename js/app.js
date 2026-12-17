@@ -707,6 +707,17 @@ const handlers = {
       const p = P();
       if (app.state.combat) return { done: false, note: "Combat is on, and rests happen outside combat. Refuse it in the story, or call set_combat with active false first if the fight is over." };
       const out = {};
+      if (p.down && !["stand_up", "long"].includes(kind)) return { done: false, stand_up_minutes: R.standUpMinutes(p), note: "The player is knocked out. They must stand up first: call recover with stand_up when that much story time has passed." };
+      if (kind === "stand_up" && !p.down) return { done: false, note: "The player is already standing." };
+      if (kind === "stand_up") {
+        const cost = R.recastCost(p);
+        out.minutes = R.standUpOutsideCombat(p);
+        sys(`${out.minutes} minutes pass: you gather ${cost} to cast yourself again and stand up. Your mana is spent.`);
+        renderMat();
+        return { done: true, ...out, hp: p.hp };
+      }
+      if (p.down) p.falls = 0; // a long rest is more than enough time to stand up
+      R.standUp(p); // the danger has passed: Toughness recovers
       if (kind === "short") {
         out.healed = R.shortRest(p).healed;
         sys(`Short Rest: your Graveyard returns to the Grimoire, your mana is ready and you recover ${out.healed} HP. Your hand stays. You may swap cards with your Reserve.`);
@@ -1218,7 +1229,7 @@ function renderMat() {
     stepper("Toughness damage", `${p.dmg}/${R.toughnessOf(p)}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { const r = R.applyDamage(p, 1, getCard); if (r.equipmentFell?.length) sys(`Knocked out: ${r.equipmentFell.join(", ")} fell off. Equip it again outside combat.`); renderMat(); saveSoon(); }),
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool, h("button", { class: `btn small tap${p.tapped ? " on" : ""}`, type: "button", title: "Tap your Character Card when it attacks or acts", onclick: () => { toggleTap(); renderMat(); saveSoon(); } }, p.tapped ? "Untap" : "Tap")),
-    p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Character Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
+    p.down && !app.state.combat ? h("div", { class: "note" }, `Knocked out · ${R.standUpMinutes(p)} minutes to stand up`) : p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Character Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
   const stack = fan(p.attached.map((n, i) => {
     const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
     el.title = `${n}, attached to you`;
@@ -1496,7 +1507,7 @@ function characterView(_, startMax = null) {
   const pips = (list, spent = []) => list.length ? h("span", { class: "pool" }, list.map((m, i) => h("span", { class: spent[i] ? "spent" : "" }, h("span", { class: `pip pip-${m}` }, m)))) : "none";
   const row = (label, value) => [h("dt", {}, label), h("dd", {}, value)];
   const section = (title, ...kids) => [h("div", { class: "zone-label" }, title), ...kids];
-  const status = [p.down ? `knocked out (recast for ${R.recastCost(p)})` : "standing", p.tapped ? "tapped" : "untapped", p.falls ? `knocked out ${p.falls} time(s) this combat` : null].filter(Boolean).join(", ");
+  const status = [p.down ? `knocked out (${app.state.combat ? `recast for ${R.recastCost(p)}` : `${R.standUpMinutes(p)} minutes to stand up`})` : "standing", p.tapped ? "tapped" : "untapped", p.falls ? `knocked out ${p.falls} time(s) this combat` : null].filter(Boolean).join(", ");
   openSheet(h("div", { class: "big" }, cardEl(p.art || "", { living: p })),
     h("div", { class: "info" },
       h("h3", {}, p.name),

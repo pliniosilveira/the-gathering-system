@@ -374,3 +374,16 @@ test("extra mana added for the opening blow is kept when the fight starts", () =
   R.startCombat(p);
   assert.deepEqual(p.bank, ["U"]);
 });
+
+test("outside combat, standing up takes the time to pay the recast cost with innate mana", () => {
+  const at = (n, falls = 1) => R.standUpMinutes({ innate: Array(n).fill("R"), falls });
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => at(n)), [45, 30, 30, 30, 30, 30, 30, 30]);
+  assert.equal(at(2, 2), 45);
+  const p = player(["Mountain"]);
+  R.applyDamage(p, 3);
+  assert.equal(p.down, true);
+  R.startCombat(p); // a fight finds them on the ground
+  assert.equal(R.recastCost(p), "{2}{R}{G}");
+  assert.equal(R.standUpOutsideCombat(p), 30);
+  assert.deepEqual([p.down, p.dmg, p.falls, p.spent], [false, 0, 0, [true, true]]);
+});

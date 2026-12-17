@@ -1,4 +1,4 @@
-// Pure game rules (rulebook v4.4). No DOM, no network: the browser app and the Node tests share it.
+// Pure game rules (rulebook v4.6). No DOM, no network: the browser app and the Node tests share it.
 // Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
 
 export const COLORS = ["W", "U", "B", "R", "G"];
@@ -467,6 +467,20 @@ export function recastCost(p) {
   return (tax ? `{${tax}}` : "") + p.cost;
 }
 
+/** Minutes to stand up outside combat: the recast cost paid with innate mana alone, one turn (15 minutes) at a time. */
+export function standUpMinutes(p) {
+  return 15 * Math.ceil((p.innate.length + 2 * Math.max(1, p.falls)) / Math.max(1, p.innate.length));
+}
+
+/** Standing up outside combat: the time has passed and the mana went into it. The tax starts over. */
+export function standUpOutsideCombat(p) {
+  const minutes = standUpMinutes(p);
+  standUp(p);
+  p.falls = 0;
+  p.spent = p.innate.map(() => true);
+  return minutes;
+}
+
 export function standUp(p) {
   p.down = false;
   p.dmg = 0;
@@ -507,7 +521,8 @@ export function forcedBreath(p, rng = Math.random) {
 
 export function startCombat(p) {
   p.critDrawnInCombat = false;
-  p.falls = 0; // extra mana stays: what you add for the opening blow belongs to turn 1
+  p.falls = p.down ? 1 : 0; // a fight that finds you on the ground still counts that fall
+  // Extra mana stays: what you add for the opening blow belongs to turn 1
 }
 
 /** Start of a combat turn: untap, bank last turn's unspent innate mana, refresh innate mana, draw (unless skipDraw). */
