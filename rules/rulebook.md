@@ -1,4 +1,4 @@
-# MTG RPG rulebook v4.6
+# MTG RPG rulebook v4.7
 
 ·
 
@@ -211,8 +211,8 @@ Exhaustion (empty Grimoire): The Grimoire does not reset when it reaches 0 cards
 | Recovery | Where | Cost | Grimoire | HP | Hand |
 |---|---|---|---|---|---|
 | Forced Breath | Anywhere outside combat | Lose 1/3 of your maximum HP (3 of 10) and exile 1/3 of the Grimoire at random, both rounded down | Graveyard and hand return to the Grimoire | No healing | Hand goes back into the Grimoire |
-| Short Rest | A brief pause in a safe place | None | Graveyard returns; you may swap cards with the Reserve | Recover half of the HP you are missing, rounded down | Keep your current hand |
-| Long Rest | A safe place, such as a full night of sleep | None | Fully restored, including cards exiled by fatigue; you may swap cards with the Reserve | Back to your maximum | Draw a new starting hand of 3 |
+| Short Rest (1 hour) | A pause in a safe place | None | Graveyard returns; you may swap cards with the Reserve | Recover half of the HP you are missing, rounded down. Commander Tax down by {2} | Keep your current hand |
+| Long Rest (8 hours) | A safe place to sleep, such as a full night at an inn | None | Fully restored, including cards exiled by fatigue; you may swap cards with the Reserve | Back to your maximum. Commander Tax cleared | Draw a new starting hand of 3 |
 
 Asking for a rest: You tell the GM you want to rest, and the GM decides whether the moment allows it. The GM can accept, refuse, or accept with a consequence: time runs out, a pursuer catches up, or something finds you in your sleep. If you could see the risk coming, the GM tells you before you decide. If a rest is cut short, the GM says how much of it you still recover.
 
@@ -318,7 +318,7 @@ Draw: Draw effects work as printed. They also bring your own Exhaustion closer.
 
 A knocked-out character with Commander status returns to the battle by paying their mana cost plus the Commander Tax.
 
-Commander Tax: Add {2} generic mana for each time you have fallen in this combat. For a character who costs {R}, the 1st recast costs {2}{R}, the 2nd {4}{R} and the 3rd {6}{R}.
+Commander Tax: Add {2} generic mana for each time you have fallen since your last rest. For a character who costs {R}, the 1st recast costs {2}{R}, the 2nd {4}{R} and the 3rd {6}{R}. The tax does not go away when the fight ends: a Short Rest lowers it by {2}, and a Long Rest clears it.
 
 Banking while down: Mana banks between turns, so a fallen character can save up for several turns. During those turns, all damage they take goes to HP.
 
@@ -326,17 +326,19 @@ Helping Hand: Allies may spend their own mana to help pay for a fallen companion
 
 Back in the fight: You stand with no damage on your Toughness, but with summoning sickness: you cannot attack on the turn you return unless you have Haste.
 
-Outside combat: You do not get up at once. You cast yourself again, as in combat: your mana cost plus the Commander Tax. With no fight to rush you, you pay it with your innate mana alone, starting from nothing, and each turn is 15 minutes. A Level 2 character pays 2 + 2 = 4 mana at 2 mana per turn: 2 turns, or 30 minutes. When you stand, that mana is spent and the tax returns to {0}. The world does not wait: the GM decides what happens in the meantime, and if a fight finds you first, you start it on the ground. A Long Rest includes the time to stand up.
+Outside combat: If you fall outside a fight, or a fight ends while you are on the ground, you do not get up at once. You cast yourself again, as in combat: your mana cost plus the Commander Tax. With no fight to rush you, you pay it with your innate mana alone, starting from nothing, and each turn is 15 minutes. A Level 2 character pays 2 + 2 = 4 mana at 2 mana per turn: 2 turns, or 30 minutes. When you stand, that mana is spent, and the tax stays until you rest. The world does not wait: the GM decides what happens in the meantime, and if a fight finds you first, you start it on the ground. A Long Rest includes the time to stand up.
 
-| Level | 1 | 2 to 8 |
-|---|---|---|
-| Time to stand up after one fall | 45 minutes | 30 minutes |
+| Time to stand up | Level 1 | Level 2 | Level 3 | Level 4 |
+|---|---|---|---|---|
+| 1st fall, tax {2} | 45 minutes | 30 minutes | 30 minutes | 30 minutes |
+| 2nd fall, tax {4} | 1 hour 15 | 45 minutes | 45 minutes | 30 minutes |
+| 3rd fall, tax {6} | 1 hour 45 | 1 hour | 45 minutes | 45 minutes |
 
 ### End of combat
 
 Combat ends when every threat is defeated, captured or gone.
 
-Recovery: Damage on the Toughness of all survivors is cleared. Knocked-out characters stand up with their current HP. The Commander Tax returns to {0}.
+Recovery: Damage on the Toughness of all survivors is cleared. Knocked-out characters, villains included, stay on the ground until they have had time to stand up (see "Outside combat" above). The Commander Tax stays until you rest.
 
 Mana: Banked mana is lost. Your innate mana is untapped again, in real time.
 

@@ -202,7 +202,7 @@ test("the rulebook is for people at a table; the GM guide is for the AI and name
   const fields = new Set(["table_state", "player_actions", ...JSON.stringify(TOOLS).match(/[a-z]+(?:_[a-z]+)+/g)]);
   assert.deepEqual(rulebook.match(/[a-z]+_[a-z_]+|\b(?:tool|click|button|web ?page|browser|playmat|app|AI)\b/gi), null, "no page or tool wording in the rulebook");
   for (const n of names) assert.ok(guide.includes(n), `the guide explains ${n}`);
-  const known = ["player_narration", "flavor_card", "player_adjustment", "adjustment_reason", "power_with_equipment", "toughness_with_equipment", "campaign_log", "world_state"];
+  const known = ["player_narration", "flavor_card", "player_adjustment", "adjustment_reason", "power_with_equipment", "toughness_with_equipment", "campaign_log", "world_state", "commander_tax"];
   for (const w of guide.match(/[a-z]+(?:_[a-z]+)+/g)) assert.ok(fields.has(w) || known.includes(w), `the guide names something that does not exist: ${w}`);
   const system = buildSystem(guide, rulebook);
   assert.ok(system.includes(guide.trim()) && system.endsWith(rulebook));

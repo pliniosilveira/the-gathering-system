@@ -1,4 +1,4 @@
-// Pure game rules (rulebook v4.6). No DOM, no network: the browser app and the Node tests share it.
+// Pure game rules (rulebook v4.7). No DOM, no network: the browser app and the Node tests share it.
 // Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
 
 export const COLORS = ["W", "U", "B", "R", "G"];
@@ -449,12 +449,11 @@ export function hpInWords(t) {
   return left >= 1 ? "unhurt" : left > 0.6 ? "bleeding" : left > 0.3 ? "staggering" : left > 0 ? "hanging by a thread" : "dead";
 }
 
-/** End of combat for the story table: survivors recover their Toughness and fallen villains stand up with the HP they have left. */
+/** End of combat for the story table: survivors recover their Toughness. The fallen stay down until the GM stands them up. */
 export function restTable(table) {
   for (const t of table) {
     t.tapped = false;
-    const fate = cardFate(t);
-    if (!fate || fate === "knocked out") t.dmg = 0;
+    if (!cardFate(t)) t.dmg = 0;
   }
 }
 
@@ -472,11 +471,10 @@ export function standUpMinutes(p) {
   return 15 * Math.ceil((p.innate.length + 2 * Math.max(1, p.falls)) / Math.max(1, p.innate.length));
 }
 
-/** Standing up outside combat: the time has passed and the mana went into it. The tax starts over. */
+/** Standing up outside combat: the time has passed and the mana went into it. The tax stays until a rest. */
 export function standUpOutsideCombat(p) {
   const minutes = standUpMinutes(p);
   standUp(p);
-  p.falls = 0;
   p.spent = p.innate.map(() => true);
   return minutes;
 }
@@ -489,6 +487,7 @@ export function standUp(p) {
 export function shortRest(p, rng = Math.random) {
   const healed = Math.max(0, Math.floor((maxHp(p) - p.hp) / 2));
   p.hp += healed;
+  p.falls = Math.max(0, p.falls - 1); // one fall's worth of Commander Tax
   p.spent = p.innate.map(() => false);
   p.grimoire.push(...p.graveyard);
   p.graveyard = [];
@@ -498,6 +497,8 @@ export function shortRest(p, rng = Math.random) {
 
 export function longRest(p, rng = Math.random) {
   p.hp = maxHp(p);
+  p.falls = 0;
+  standUp(p); // a night is more than enough time to get up
   p.grimoire.push(...p.graveyard, ...p.hand, ...p.exile, ...p.fatigueExile);
   p.graveyard = [];
   p.hand = [];
@@ -521,8 +522,7 @@ export function forcedBreath(p, rng = Math.random) {
 
 export function startCombat(p) {
   p.critDrawnInCombat = false;
-  p.falls = p.down ? 1 : 0; // a fight that finds you on the ground still counts that fall
-  // Extra mana stays: what you add for the opening blow belongs to turn 1
+  // Falls stay: only a rest clears the Commander Tax. Extra mana stays: what you add for the opening blow belongs to turn 1
 }
 
 /** Start of a combat turn: untap, bank last turn's unspent innate mana, refresh innate mana, draw (unless skipDraw). */
@@ -534,9 +534,7 @@ export function combatTurn(p, { skipDraw = false, bank = true, rng = Math.random
 }
 
 export function endCombat(p, getCard, rng = Math.random) {
-  p.dmg = 0;
-  p.down = false;
-  p.falls = 0;
+  if (!p.down) p.dmg = 0; // a fallen character stays on the ground until they have had time to stand up
   p.tapped = false;
   p.bank = [];
   p.spent = p.innate.map(() => false);

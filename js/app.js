@@ -716,14 +716,13 @@ const handlers = {
         renderMat();
         return { done: true, ...out, hp: p.hp };
       }
-      if (p.down) p.falls = 0; // a long rest is more than enough time to stand up
       R.standUp(p); // the danger has passed: Toughness recovers
       if (kind === "short") {
         out.healed = R.shortRest(p).healed;
-        sys(`Short Rest: your Graveyard returns to the Grimoire, your mana is ready and you recover ${out.healed} HP. Your hand stays. You may swap cards with your Reserve.`);
+        sys(`Short Rest (1 hour): your Graveyard returns to the Grimoire, your mana is ready and you recover ${out.healed} HP. ${p.falls ? `Your Commander Tax drops to {${2 * p.falls}}. ` : ""}Your hand stays. You may swap cards with your Reserve.`);
       } else if (kind === "long") {
         R.longRest(p);
-        sys(`Long Rest: back to ${p.hp} HP, everything returns to the Grimoire, your mana is ready and you draw a new hand of 3. You may swap cards with your Reserve.`);
+        sys(`Long Rest (8 hours): back to ${p.hp} HP, everything returns to the Grimoire, your mana is ready and you draw a new hand of 3. Your Commander Tax is gone. You may swap cards with your Reserve.`);
       } else if (kind === "forced_breath") {
         const r = R.forcedBreath(p);
         out.exiled = r.exiled.length; out.hp_lost = r.hpLost;
@@ -825,9 +824,9 @@ function endCombatNow() {
   s.combat = false; s.turn = 0;
   const r = R.endCombat(p, getCard);
   R.restTable(s.table);
-  banner(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
+  banner(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${p.down ? ` You are still on the ground: it takes ${R.standUpMinutes(p)} minutes to stand up.` : ""}${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
   renderAll();
-  return { cards_returned_from_hand: r.returned };
+  return { cards_returned_from_hand: r.returned, ...(p.down ? { player_knocked_out: true, stand_up_minutes: R.standUpMinutes(p) } : {}) };
 }
 
 /* ---------- log ---------- */
@@ -1292,8 +1291,8 @@ const ACTS = {
     ["Try something", "Say what you want to do and how. If it could fail, the GM calls a test and tells you its color and difficulty."],
     ["Cast a card", "Say which card from your hand you use and on what. It costs mana, which takes 15 minutes to come back."],
     ["Recharge mana", "Wait 15 minutes. The mana you spent is ready again."],
-    ["Short rest", "A brief pause in a safe place. You recover half of your missing HP, and your Graveyard returns to the Grimoire. Your hand stays. The GM can refuse, or let it cost you."],
-    ["Long rest", "A full night somewhere safe. You go back to full HP, recover every card and draw a new hand of 3. The GM can refuse, or let it cost you."],
+    ["Short rest", "1 hour in a safe place. You recover half of your missing HP, and your Graveyard returns to the Grimoire. Your Commander Tax drops by {2}. Your hand stays. The GM can refuse, or let it cost you."],
+    ["Long rest", "8 hours of sleep somewhere safe. You go back to full HP, recover every card, lose all Commander Tax and draw a new hand of 3. The GM can refuse, or let it cost you."],
     ["Forced breath", "Push on with no safe place. You lose a third of your maximum HP. Your hand and Graveyard go back into the Grimoire, then a third of it is exiled until a long rest."],
   ],
   combat: [
@@ -1507,7 +1506,7 @@ function characterView(_, startMax = null) {
   const pips = (list, spent = []) => list.length ? h("span", { class: "pool" }, list.map((m, i) => h("span", { class: spent[i] ? "spent" : "" }, h("span", { class: `pip pip-${m}` }, m)))) : "none";
   const row = (label, value) => [h("dt", {}, label), h("dd", {}, value)];
   const section = (title, ...kids) => [h("div", { class: "zone-label" }, title), ...kids];
-  const status = [p.down ? `knocked out (${app.state.combat ? `recast for ${R.recastCost(p)}` : `${R.standUpMinutes(p)} minutes to stand up`})` : "standing", p.tapped ? "tapped" : "untapped", p.falls ? `knocked out ${p.falls} time(s) this combat` : null].filter(Boolean).join(", ");
+  const status = [p.down ? `knocked out (${app.state.combat ? `recast for ${R.recastCost(p)}` : `${R.standUpMinutes(p)} minutes to stand up`})` : "standing", p.tapped ? "tapped" : "untapped", p.falls ? `Commander Tax {${2 * p.falls}} until you rest` : null].filter(Boolean).join(", ");
   openSheet(h("div", { class: "big" }, cardEl(p.art || "", { living: p })),
     h("div", { class: "info" },
       h("h3", {}, p.name),

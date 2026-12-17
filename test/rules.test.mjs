@@ -363,7 +363,7 @@ test("a villain takes damage like the player: Toughness first, then HP; common c
   assert.deepEqual([guard.dmg, guard.hp, R.cardFate(guard)], [3, undefined, "defeated"]);
   const hurt = { toughness: 4, dmg: 2, tapped: true };
   R.restTable([boss, guard, hurt]); // the fight ends
-  assert.deepEqual([boss.dmg, boss.hp, guard.dmg, hurt.dmg, hurt.tapped], [0, 7, 3, 0, false]);
+  assert.deepEqual([boss.dmg, boss.hp, guard.dmg, hurt.dmg, hurt.tapped], [3, 7, 3, 0, false]);
   R.damageCard(boss, 10);
   assert.deepEqual([boss.hp, R.cardFate(boss)], [0, "dead"]);
 });
@@ -378,12 +378,32 @@ test("extra mana added for the opening blow is kept when the fight starts", () =
 test("outside combat, standing up takes the time to pay the recast cost with innate mana", () => {
   const at = (n, falls = 1) => R.standUpMinutes({ innate: Array(n).fill("R"), falls });
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => at(n)), [45, 30, 30, 30, 30, 30, 30, 30]);
-  assert.equal(at(2, 2), 45);
+  // the rulebook's table, levels 1 to 4
+  assert.deepEqual([1, 2, 3, 4].map((n) => at(n, 2)), [75, 45, 45, 30]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => at(n, 3)), [105, 60, 45, 45]);
   const p = player(["Mountain"]);
   R.applyDamage(p, 3);
   assert.equal(p.down, true);
   R.startCombat(p); // a fight finds them on the ground
   assert.equal(R.recastCost(p), "{2}{R}{G}");
   assert.equal(R.standUpOutsideCombat(p), 30);
-  assert.deepEqual([p.down, p.dmg, p.falls, p.spent], [false, 0, 0, [true, true]]);
+  assert.deepEqual([p.down, p.dmg, p.falls, p.spent], [false, 0, 1, [true, true]]);
+});
+
+test("a fallen character stays down when the fight ends, and only rests lower the Commander Tax", () => {
+  const p = player(["Mountain", "Forest", "Shock", "Rancor"]);
+  R.applyDamage(p, 3);
+  R.standUp(p);
+  R.applyDamage(p, 3); // the second fall
+  R.endCombat(p, getCard, fixedRng);
+  assert.deepEqual([p.down, p.dmg, p.falls], [true, 2, 2]);
+  assert.equal(R.standUpMinutes(p), 45);
+  R.startCombat(p);
+  assert.equal(R.recastCost(p), "{4}{R}{G}");
+  R.standUpOutsideCombat(p);
+  R.shortRest(p, fixedRng);
+  assert.equal(p.falls, 1);
+  R.applyDamage(p, 3);
+  R.longRest(p, fixedRng);
+  assert.deepEqual([p.down, p.dmg, p.falls], [false, 0, 0]);
 });

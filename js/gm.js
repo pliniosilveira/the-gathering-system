@@ -103,7 +103,7 @@ export const TOOLS = [
   },
   {
     name: "recover",
-    description: "Give the player the effects of a rest you allowed, outside combat. short: half the missing HP, Graveyard back to the Grimoire, mana ready. long: full HP, full Grimoire, new hand of 3, mana ready. forced_breath: lose a third of maximum HP, hand and Graveyard back to the Grimoire, a third of it exiled until a long rest. recharge_mana: 15 minutes pass and innate mana is ready again. stand_up: a knocked-out player gets up after stand_up_minutes (in table_state) of story time, with their mana spent. While knocked out, only stand_up and long work.",
+    description: "Give the player the effects of a rest you allowed, outside combat. short (1 hour): half the missing HP, Graveyard back to the Grimoire, mana ready, Commander Tax down by {2}. long (8 hours): full HP, full Grimoire, new hand of 3, mana ready, no Commander Tax. forced_breath: lose a third of maximum HP, hand and Graveyard back to the Grimoire, a third of it exiled until a long rest. recharge_mana: 15 minutes pass and innate mana is ready again. stand_up: a knocked-out player gets up after stand_up_minutes (in table_state) of story time, with their mana spent. While knocked out, only stand_up and long work.",
     input_schema: {
       type: "object",
       properties: { kind: { type: "string", enum: ["short", "long", "forced_breath", "recharge_mana", "stand_up"] } },
@@ -248,7 +248,7 @@ export function tableState(app) {
     story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.hp != null ? { hp: t.hp, max_hp: t.maxHp, hp_shown_to_player: !!(t.showHp || t.ally) } : {}), ...(t.ally ? { ally: true } : {}), ...worn(t.id, t) })),
     character: {
       name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], power_toughness_bonus: p.bonus || { power: 0, toughness: 0 }, keywords: p.keywords,
-      hp: p.hp, max_hp: R.maxHp(p), toughness_damage: p.dmg, knocked_out: p.down, ...(p.down && !s.combat ? { stand_up_minutes: R.standUpMinutes(p) } : {}), falls_this_combat: p.falls, tapped: p.tapped,
+      hp: p.hp, max_hp: R.maxHp(p), toughness_damage: p.dmg, knocked_out: p.down, ...(p.down && !s.combat ? { stand_up_minutes: R.standUpMinutes(p) } : {}), falls_since_rest: p.falls, commander_tax: 2 * p.falls, tapped: p.tapped,
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
       banked_mana: p.bank.join(""),
