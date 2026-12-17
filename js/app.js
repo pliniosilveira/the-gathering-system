@@ -456,12 +456,14 @@ async function enterGame(id, state, docs, mode) {
   // The player's own card lives on the playmat; drop copies the GM put on the story table.
   state.table = (state.table || []).filter((t) => !R.isLivingCard(state.player, t.name));
   state.chat ??= { messages: [], held: [] };
-  if (state.chat.messages.length > 160) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
+  if (state.chat.messages.length > 160 && !state.test) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
   app.rulebook ??= await (await fetch("rules/rulebook.md")).text();
   app.gm = new GameMaster({
     apiKey: apiKey(), model: settings.model, effort: settings.effort, system: buildSystem(app.rulebook),
-    messages: state.chat.messages, held: state.chat.held, handlers,
+    messages: state.chat.messages, held: state.chat.held, partial: state.chat.partial, openTestId: state.test?.id, handlers,
   });
+  const openTest = app.gm.canResume;
+  if (!openTest) state.test = null;
   if (new URLSearchParams(location.search).has("fake-gm")) (await import("../test/fake-gm.js")).install(app.gm);
   $("setup").hidden = true;
   $("game").hidden = false;
@@ -473,6 +475,11 @@ async function enterGame(id, state, docs, mode) {
   const memory = Object.entries(docs).map(([k, v]) => `<${k}>\n${v}\n</${k}>`).join("\n");
   const prot = state.protectedDocs?.length ? `\n<protected_docs>${state.protectedDocs.join(", ")}</protected_docs>\nThe protected docs are the player's own files: only append to them with write_memory, never replace them.` : "";
   const campaign = `<campaign name="${state.campaign.name.replace(/"/g, "'")}">\n${state.campaign.premise}\n</campaign>`;
+  if (openTest) {
+    sys("Session resumed in the middle of a test. Finish it on the table and the story goes on.");
+    runGm(() => app.gm.resume(`<memory>\n${memory}\n</memory>${prot}\nThe player closed the page during this test and has now reopened the campaign and finished it. The memory above is current. Narrate the test's outcome and continue the scene.`));
+    return;
+  }
   const intro = {
     fresh: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis is the first session. Set the opening scene on the table, narrate it, and offer actions.`,
     imported: `${campaign}\n<memory>\n${memory}\n</memory>${prot}\nThis campaign was played before this table existed: the memory above is the player's own record of it. Read it closely, put the current scene on the table, recap where things stand in two or three sentences, and continue from where the log ends.`,
@@ -544,7 +551,7 @@ const handlers = {
   },
   onNotice(text) { sys(text); },
   onSave() {
-    app.state.chat = { messages: app.gm.messages, held: app.gm.heldResults };
+    app.state.chat = { messages: app.gm.messages, held: app.gm.heldResults, partial: app.gm.partialResults };
     saveSoon();
   },
   onUsage(u) {
@@ -592,9 +599,13 @@ const handlers = {
       const hint = i.damage ? R.combatHint(s) : null;
       return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
     },
-    call_test(i) {
+    call_test(i, id) {
+      // The open test is part of the saved campaign: its revealed cards have left the Grimoire, so a reload must bring it back.
+      const s = app.state;
+      if (s.test?.id !== id) s.test = { id, spec: i, t: null };
+      saveSoon();
       return new Promise((resolve) => {
-        app.test = { spec: i, t: null, resolve };
+        app.test = { spec: s.test.spec, t: s.test.t, resolve };
         renderAll();
         $("tray").scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
@@ -862,7 +873,7 @@ function renderTray() {
   if (!T.t) {
     tray.replaceChildren(title,
       h("div", { class: "note" }, `Reveal ${spec.mode === "normal" ? 2 : 3} cards from the top of your Grimoire (${p.grimoire.length} left). Result = CMC + CMC + the color bonus of the card you narrate.`),
-      h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: () => { T.t = R.beginTest(p, spec, getCard); renderAll(); } }, `Reveal ${spec.mode === "normal" ? 2 : 3} cards`)));
+      h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: () => { T.t = app.state.test.t = R.beginTest(p, spec, getCard); renderAll(); saveNow(); } }, `Reveal ${spec.mode === "normal" ? 2 : 3} cards`)));
     return;
   }
   const t = T.t;
@@ -871,7 +882,7 @@ function renderTray() {
   if (t.stage === "return") {
     t.revealed.forEach((n, i) => box.append(h("div", { class: "pick" }, h("div", { class: "ord" }, ord[i]),
       n ? cardEl(n, { onclick: () => inspect(n, "view") }) : h("div", { class: "empty-slot" }, "No card: 0"),
-      h("button", { class: "sel", type: "button", onclick: () => { R.returnCard(p, t, i); renderAll(); } }, "Return this one"))));
+      h("button", { class: "sel", type: "button", onclick: () => { R.returnCard(p, t, i); renderAll(); saveSoon(); } }, "Return this one"))));
     tray.replaceChildren(title, h("div", { class: "note" }, "Advantage: choose one card to send back to the Grimoire. The test continues with the other two."), box);
     return;
   }
@@ -884,7 +895,7 @@ function renderTray() {
     pick.append(n ? cardEl(n, { onclick: () => inspect(n, "view") }) : h("div", { class: "empty-slot" }, "Empty Grimoire: counts 0"));
     if (!gone && n && !t.locked) {
       const c = getCard(n);
-      pick.append(h("button", { class: "sel", type: "button", onclick: () => { t.used = fi; renderTray(); } },
+      pick.append(h("button", { class: "sel", type: "button", onclick: () => { t.used = fi; renderTray(); saveSoon(); } },
         `${used ? "Narrating" : "Narrate this"} · CMC ${R.cardValue(c)}, bonus +${R.affinity(c.colors, spec.color)}`));
     }
     box.append(pick);
@@ -899,7 +910,7 @@ function renderTray() {
     t.locked ? h("div", { class: "note" }, "First-card lock: your first card was a critical card, so the test ends at once.") : null,
     t.exhaustion ? h("div", { class: "note" }, `Exhaustion: your Grimoire ran out. You lost ${t.exhaustion} HP.`) : null,
     h("div", { class: "btnrow" },
-      h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); } }, "Effort: spend the other card for +1")),
+      h("button", { class: `btn${t.effort ? " on" : ""}`, type: "button", disabled: !R.canEffort(p, t, getCard), onclick: () => { t.effort = !t.effort; renderTray(); saveSoon(); } }, "Effort: spend the other card for +1")),
     crit ? null : adjustBox(t),
     narrationBox(t, r),
     h("div", { class: "btnrow" }, h("button", { class: "btn primary", type: "button", onclick: confirmTest }, "Confirm")),
@@ -911,9 +922,9 @@ function renderTray() {
 /** Lets the player change the total by hand, with an optional reason. The GM is told. */
 function adjustBox(t) {
   const n = t.adjust || 0;
-  const bump = (d) => { R.setAdjust(t, n + d); renderTray(); };
+  const bump = (d) => { R.setAdjust(t, n + d); renderTray(); saveSoon(); };
   const why = h("input", { type: "text", class: "adjust-why", placeholder: "Why? (optional, the GM sees it)", value: t.adjustReason || "" });
-  why.addEventListener("input", () => { t.adjustReason = why.value; });
+  why.addEventListener("input", () => { t.adjustReason = why.value; saveSoon(); });
   return h("div", { class: "btnrow adjust" },
     h("span", {}, "Adjust total"),
     h("button", { class: "step", type: "button", "aria-label": "Adjust total down", disabled: n <= -R.MAX_ADJUST, onclick: () => bump(-1) }, "−"),
@@ -927,9 +938,9 @@ function narrationBox(t, r) {
   const other = t.locked ? null : t.final.find((n, i) => n && i !== t.used) || null;
   if (!other) t.flavor = false;
   const text = h("textarea", { rows: 3, placeholder: `Optional: describe how it goes, using ${r.used ? `[${r.used}]` : "the card you narrate"}. The GM builds on it.` }, t.narration || "");
-  text.addEventListener("input", () => { t.narration = text.value; });
+  text.addEventListener("input", () => { t.narration = text.value; saveSoon(); });
   const flavor = other ? h("label", { class: "field" }, h("span", {},
-    h("input", { type: "checkbox", checked: !!t.flavor, onchange: (e) => { t.flavor = e.target.checked; } }),
+    h("input", { type: "checkbox", checked: !!t.flavor, onchange: (e) => { t.flavor = e.target.checked; saveSoon(); } }),
     ` Also use [${other}] in the story (flavor only: no effect on the result${t.effort ? "" : ", and it still returns to the Grimoire"})`)) : null;
   return h("div", { class: "narrate" }, h("div", { class: "zone-label" }, "Your narration"), text, flavor);
 }
@@ -952,6 +963,7 @@ function confirmTest() {
   sys(`${summary.color} test (${T.spec.reason}): ${words}${summary.total != null ? `, ${summary.total} vs DC ${summary.dc}${adj}` : ""}. You narrated ${summary.used_card}${flavor ? `, with ${flavor} as flavor` : ""}.`);
   if (narration) logPush({ who: "you", text: narration });
   app.test = null;
+  app.state.test = null;
   renderAll();
   T.resolve(summary);
   saveSoon();
@@ -1353,8 +1365,8 @@ $("settingsChip").addEventListener("click", () => {
   const save = h("button", { class: "btn primary", type: "button", onclick: () => {
     setKey(key.value.trim(), remember.checked);
     settings.model = model.value; settings.effort = effort.value; saveSettings();
-    const gm = app.gm;
-    app.gm = new GameMaster({ apiKey: apiKey(), model: settings.model, effort: settings.effort, system: gm.system, messages: gm.messages, held: gm.heldResults, handlers });
+    // Never replace the GM here: it may be mid-reply or waiting on a test.
+    app.gm.configure({ apiKey: apiKey(), model: settings.model, effort: settings.effort });
     $("gmModel").textContent = MODELS.find((m) => m.id === settings.model)?.label.split(" (")[0];
     closeSheet();
   } }, "Save");

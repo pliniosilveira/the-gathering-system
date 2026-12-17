@@ -241,23 +241,73 @@ export function tableState(app) {
   };
 }
 
+const toolUses = (msg) => (msg?.role === "assistant" && Array.isArray(msg.content) ? msg.content.filter((b) => b.type === "tool_use") : []);
+
+/** The result for a tool call whose real result was lost. */
+function lostResult(use) {
+  return use.name === "offer_actions"
+    ? { type: "tool_result", tool_use_id: use.id, content: "shown" }
+    : { type: "tool_result", tool_use_id: use.id, is_error: true, content: "The page was reloaded before this finished. Ask again if it still matters." };
+}
+
+/**
+ * Claude rejects a conversation unless every tool call is answered exactly once, in the very next message.
+ * Fixes saved conversations that break this, in place; healthy ones are left untouched. A last message with
+ * open tool calls is not damage: the GameMaster answers those itself. Returns true when something changed.
+ */
+export function repairHistory(messages) {
+  const known = new Map();
+  for (const m of messages) for (const b of Array.isArray(m.content) ? m.content : []) {
+    if (b.type === "tool_result" && !known.has(b.tool_use_id)) known.set(b.tool_use_id, b);
+  }
+  let changed = false;
+  for (let i = 0; i < messages.length; i++) {
+    const uses = toolUses(messages[i - 1]);
+    if (messages[i].role !== "user") {
+      if (!uses.length) continue;
+      messages.splice(i, 0, { role: "user", content: [] }); // the answers are missing altogether
+    }
+    const msg = messages[i];
+    if (!Array.isArray(msg.content)) {
+      if (!uses.length) continue;
+      msg.content = [{ type: "text", text: msg.content }];
+    }
+    const results = msg.content.filter((b) => b.type === "tool_result");
+    const ids = new Set(results.map((b) => b.tool_use_id));
+    if (results.length === uses.length && uses.every((u) => ids.has(u.id))) continue;
+    const answers = uses.map((u) => results.find((b) => b.tool_use_id === u.id) || known.get(u.id) || lostResult(u));
+    const rest = msg.content.filter((b) => b.type !== "tool_result");
+    msg.content = [...answers, ...rest];
+    if (!msg.content.length) msg.content = [{ type: "text", text: "(continue)" }];
+    changed = true;
+  }
+  return changed;
+}
+
 export class GameMaster {
-  constructor({ apiKey, model, effort, system, messages, held, handlers }) {
+  /** openTestId: the call_test the player had not finished when the page closed; resume() picks it up. */
+  constructor({ apiKey, model, effort, system, messages, held, partial, openTestId, handlers }) {
+    this.configure({ apiKey, model, effort });
+    this.system = system;
+    this.messages = messages; // persisted by the app; only ever appended to, except to repair a damaged save
+    this.h = handlers;
+    this.heldResults = [];
+    this.partialResults = []; // results so far for the current turn's tool calls, saved so a reload does not lose them
+    this.busy = false;
+    repairHistory(messages);
+    // A reload can leave the last assistant turn with tool calls that never got results.
+    const uses = toolUses(messages[messages.length - 1]);
+    const saved = [...(held || []), ...(partial || [])];
+    this.canResume = !!openTestId && uses.some((u) => u.id === openTestId);
+    if (this.canResume) this.partialResults = saved.filter((r) => uses.some((u) => u.id === r.tool_use_id));
+    else this.heldResults = uses.map((u) => saved.find((r) => r.tool_use_id === u.id) || lostResult(u));
+  }
+
+  /** Changes the key, model or effort. Safe while the GM is replying or a test is open: it applies from the next request. */
+  configure({ apiKey, model, effort }) {
     this.client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
     this.model = model;
     this.effort = effort;
-    this.system = system;
-    this.messages = messages; // persisted by the app; only ever appended to
-    this.h = handlers;
-    this.heldResults = held || [];
-    this.busy = false;
-    // A reload can leave the last assistant turn with tool calls that never got results; answer them first.
-    const last = messages[messages.length - 1];
-    if (!this.heldResults.length && last?.role === "assistant") {
-      this.heldResults = last.content.filter((b) => b.type === "tool_use").map((u) => u.name === "offer_actions"
-        ? { type: "tool_result", tool_use_id: u.id, content: "shown" }
-        : { type: "tool_result", tool_use_id: u.id, is_error: true, content: "The page was reloaded before this finished. Ask again if it still matters." });
-    }
   }
 
   /** Sends a player turn: any tool results held from offer_actions, then the player's text. */
@@ -272,10 +322,17 @@ export class GameMaster {
   /** Re-sends after a failed request, without adding a message. */
   retry() { return this.run(); }
 
-  async run() {
+  /** Goes on with a turn that a reload interrupted at an open test. `note` reaches the GM with the test's result. */
+  resume(note) { this.canResume = false; return this.run(note); }
+
+  async run(resumeNote = null) {
     this.busy = true;
     this.h.onBusy(true);
     try {
+      if (resumeNote != null) {
+        const results = await this._runTools(toolUses(this.messages[this.messages.length - 1]));
+        this._pushResults([...results, { type: "text", text: resumeNote }]);
+      }
       for (let step = 0; step < 12; step++) {
         const msg = await this._request();
         this.messages.push({ role: "assistant", content: msg.content });
@@ -291,24 +348,39 @@ export class GameMaster {
           if (msg.content.some((b) => b.type === "tool_use")) this.messages.pop();
           return;
         }
-        const uses = msg.content.filter((b) => b.type === "tool_use");
+        const uses = toolUses({ role: "assistant", content: msg.content });
         if (msg.stop_reason !== "tool_use" || uses.length === 0) return;
-        const results = [];
-        for (const use of uses) results.push(await this._runTool(use));
+        const results = await this._runTools(uses);
         if (uses.every((u) => u.name === "offer_actions")) {
           // Nothing for the GM to react to yet: hand the turn to the player and send these results with their next message.
           this.heldResults = results;
+          this.partialResults = [];
           this.h.onSave();
           return;
         }
-        this.messages.push({ role: "user", content: results });
-        this.h.onSave();
+        this._pushResults(results);
       }
       this.h.onNotice("The GM took many steps in a row and paused. Send a message to continue.");
     } finally {
       this.busy = false;
       this.h.onBusy(false);
     }
+  }
+
+  /** Runs a turn's tool calls in order, skipping any that already have a saved result. */
+  async _runTools(uses) {
+    for (const use of uses) {
+      if (this.partialResults.some((r) => r.tool_use_id === use.id)) continue;
+      this.partialResults.push(await this._runTool(use));
+      this.h.onSave();
+    }
+    return [...this.partialResults];
+  }
+
+  _pushResults(content) {
+    this.messages.push({ role: "user", content });
+    this.partialResults = [];
+    this.h.onSave();
   }
 
   async _request() {
@@ -346,7 +418,7 @@ export class GameMaster {
     const err = !tool ? `Unknown tool ${use.name}` : validateInput(tool, input);
     if (err) return { type: "tool_result", tool_use_id: use.id, is_error: true, content: `INVALID_INPUT: ${err}` };
     try {
-      const out = await this.h.tools[use.name](input);
+      const out = await this.h.tools[use.name](input, use.id);
       return { type: "tool_result", tool_use_id: use.id, content: typeof out === "string" ? out : JSON.stringify(out) };
     } catch (e) {
       return { type: "tool_result", tool_use_id: use.id, is_error: true, content: String(e.message || e) };
