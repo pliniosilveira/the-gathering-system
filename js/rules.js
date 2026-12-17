@@ -4,6 +4,14 @@
 export const COLORS = ["W", "U", "B", "R", "G"];
 export const COLOR_NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 export const ALLIES = { W: ["G", "U"], U: ["W", "B"], B: ["U", "R"], R: ["B", "G"], G: ["R", "W"] };
+// What each color tests (rulebook section 2, shortened).
+export const DOMAINS = {
+  W: "order, diplomacy, defense, healing, courage and reading people",
+  U: "knowledge, investigation, stealth, mechanisms and deception",
+  B: "ambition, intimidation, crime, poisons and the occult",
+  R: "impulse, agility, acrobatics, passion and breaking things",
+  G: "strength, nature, survival, instinct and sensing danger",
+};
 export const MAX_HP = 20;
 export const CLASSIC_CRITS = { success: "Sol Ring", failure: "Wastes" };
 

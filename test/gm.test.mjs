@@ -7,7 +7,7 @@ import { register } from "node:module";
 const stub = "data:text/javascript,export default class Anthropic {}";
 register("data:text/javascript," + encodeURIComponent(
   `export async function resolve(s, c, next) { return s.startsWith("https://") ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(s, c); }`));
-const { GameMaster, repairHistory, spokenText } = await import("../js/gm.js");
+const { GameMaster, repairHistory, spokenText, storyParts, storyText } = await import("../js/gm.js");
 
 const use = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
 const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump", briefing: "You try the jump. Red, DC 7." });
@@ -184,4 +184,12 @@ test("a test called without a briefing is sent back, but one already open still 
   await saved.resume("memory");
   assert.equal(asked, 1);
   assert.equal(saved.messages[2].content[0].content, "success");
+});
+
+test("story links show their words and keep the card; unfinished ones wait while streaming", () => {
+  assert.deepEqual(storyParts("[Duskwatch Recruiter|Dois vigias] guardam [Kessig Wolf Run]."),
+    [{ card: "Duskwatch Recruiter", words: "Dois vigias" }, " guardam ", { card: "Kessig Wolf Run", words: "Kessig Wolf Run" }, "."]);
+  assert.equal(storyText("[Duskwatch Recruiter|Dois vigias] e [Shock"), "Dois vigias e ");
+  assert.equal(storyText("[Shock|um raio"), "");
+  assert.deepEqual(storyParts("plain"), ["plain"]);
 });

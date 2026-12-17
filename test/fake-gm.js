@@ -12,15 +12,16 @@ const SCRIPT = [
       use("set_location", { card_name: "Gateway Plaza", caption: "Market day. Crowded, loud." }),
       use("place_card", { card_name: "Krenko, Tin Street Kingpin", caption: "The boss on the balcony", commander: true }),
       use("place_card", { card_name: "Tin Street Dodger", caption: "Has the Globe" }),
-      use("offer_actions", { actions: [{ label: "Chase the Dodger", test_color: "R", test_dc: 7 }, { label: "Read the crowd", test_color: "U", test_dc: 5 }] }),
+      use("offer_actions", { actions: [{ label: "Chase the Dodger", test_color: "R", test_dc: 7, test_mode: "advantage", test_why: "Running someone down through a crowd is speed and daring, so it is Red. You know these alleys, which gives you Advantage." }, { label: "Read the crowd", test_color: "U", test_dc: 5 }] }),
     ],
   }),
   () => ({ text: "The Dodger bolts between the stalls.", tools: [use("call_test", { color: "R", dc: 7, mode: "advantage", reason: "Chase the Dodger", briefing: "You try to run the Dodger down before the crowd closes. Speed and daring make it Red, and the packed market makes it DC 7. You know these alleys, so you have Advantage. Succeed and you catch them with the Globe; fail and they reach Krenko first." })] }),
   (last) => ({
-    text: `The test came back: ${last}. A [Legion Warboss] steps out. Combat!`,
+    text: `The test came back: ${last}. A [Legion Warboss] steps out with [Duskwatch Recruiter|two hooded guards]. Combat!`,
     tools: [
       use("set_combat", { active: true, player_acts_first: true }),
       use("place_card", { card_name: "Legion Warboss", caption: "Krenko's muscle" }),
+      use("place_card", { card_name: "Duskwatch Recruiter", caption: "Hooded guard", count: 2 }),
       use("write_memory", { doc: "campaign_log", mode: "append", title: "The chase", text: "The hero chased the Dodger through Gateway Plaza." }),
     ],
   }),

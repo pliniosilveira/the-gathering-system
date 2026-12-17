@@ -1,7 +1,7 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
 import { LocalStore, DOCS, fetchPublicDoc, makeBackup, backupFileName, readBackup, freeName } from "./storage.js";
-import { GameMaster, spokenText, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
+import { GameMaster, spokenText, storyParts, storyText, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
 
@@ -591,7 +591,7 @@ const handlers = {
     if (!c) return;
     if (!c.el) { c.el = h("div", { class: "say gm-say" }); $("log").append(c.el); }
     c.text += delta;
-    c.el.textContent = c.text;
+    c.el.textContent = storyText(c.text);
     renderThinking();
     $("log").scrollTop = $("log").scrollHeight;
   },
@@ -625,15 +625,16 @@ const handlers = {
       const c = await resolveCard(i.card_name);
       if (R.isLivingCard(P(), c?.name || i.card_name)) return { placed: false, note: "That is the player's own Living Card. It is already on their playmat, so it is not placed on the story table." };
       const [pp, tt] = (c?.pt || "").split("/").map((x) => parseInt(x, 10));
-      const id = `t${app.state.nextId++}`;
-      const t = {
-        id, name: c?.name || i.card_name, caption: i.caption, commander: !!i.commander,
+      const count = Math.min(6, Math.max(1, i.count || 1));
+      const placed = Array.from({ length: count }, (_, k) => ({
+        id: `t${app.state.nextId++}`, name: c?.name || i.card_name, caption: count > 1 ? `${i.caption} (${k + 1})` : i.caption, commander: !!i.commander,
         power: i.power ?? (Number.isFinite(pp) ? pp : null), toughness: i.toughness ?? (Number.isFinite(tt) ? tt : null), dmg: 0, tapped: false,
         ...(i.ally ? { ally: true } : {}),
-      };
-      app.state.table.push(t);
+      }));
+      app.state.table.push(...placed);
       renderAll();
-      return { id, card: t.name, power: t.power, toughness: t.toughness, art: !!c?.image };
+      const t = placed[0];
+      return { ...(count > 1 ? { ids: placed.map((x) => x.id) } : { id: t.id }), card: t.name, power: t.power, toughness: t.toughness, art: !!c?.image, link_in_narration: `[${t.name}|words of the story]` };
     },
     update_card(i) {
       const s = app.state;
@@ -788,16 +789,15 @@ function sys(text) { if (app.state) logPush({ who: "sys", text }); }
 function banner(text) { if (app.state) logPush({ who: "sys combat", text }); }
 
 function withCardRefs(text) {
-  const out = [];
-  let last = 0;
-  for (const m of text.matchAll(/\[([^\]\n]{2,80})\]/g)) {
-    out.push(text.slice(last, m.index));
-    const name = m[1];
-    out.push(h("button", { class: "cardref", type: "button", onclick: async () => { const c = await resolveCard(name); if (c) inspect(c.name, "view"); } }, name));
-    last = m.index + m[0].length;
-  }
-  out.push(text.slice(last));
-  return out;
+  return storyParts(text).map((x) => typeof x === "string" ? x
+    : h("button", { class: "cardref", type: "button", title: x.card, onclick: () => openRef(x.card) }, x.words));
+}
+/** Opens a card linked in the story: the one on the table, with its damage and caption, when it is there. */
+async function openRef(name) {
+  const c = await resolveCard(name);
+  const t = app.state.table.find((x) => x.name === (c?.name || name));
+  if (t) inspectTable(t.id);
+  else if (c) inspect(c.name, "view");
 }
 function logRow(e) {
   if (e.who === "gm") return h("div", { class: "say gm-say" }, withCardRefs(e.text));
@@ -823,10 +823,14 @@ function renderOptions() {
   const acts = app.state?.actions || [];
   box.replaceChildren();
   box.hidden = app.busy || !acts.length;
-  for (const a of acts) {
-    const tag = a.test_color ? h("span", { class: `tag ${a.test_color}`, style: { "--tc": `var(--m${a.test_color})` } }, `${R.COLOR_NAMES[a.test_color]}${a.test_dc ? ` · DC ${a.test_dc}` : ""}`) : null;
-    box.append(h("button", { class: "opt", type: "button", onclick: () => send(a.label) }, h("span", {}, a.label), tag));
-  }
+  acts.forEach((a, i) => {
+    const mode = a.test_mode === "advantage" ? "Advantage" : a.test_mode === "disadvantage" ? "Disadvantage" : "";
+    const why = a.test_color ? h("span", { class: "why", role: "tooltip", id: `why${i}` },
+      h("span", {}, a.test_why || `${R.COLOR_NAMES[a.test_color]} tests ${R.DOMAINS[a.test_color]}.`),
+      mode ? h("span", { class: "how" }, mode === "Advantage" ? "Advantage: reveal 3 cards and send back the one you choose." : "Disadvantage: reveal 3 cards and send back the one with the highest CMC.") : null) : null;
+    const tag = a.test_color ? h("span", { class: `tag ${a.test_color}`, style: { "--tc": `var(--m${a.test_color})` } }, `${R.COLOR_NAMES[a.test_color]}${a.test_dc ? ` · DC ${a.test_dc}` : ""}${mode ? ` · ${mode}` : ""}`) : null;
+    box.append(h("button", { class: "opt", type: "button", "aria-describedby": why ? why.id : null, onclick: () => send(a.label) }, h("span", {}, a.label), tag, why));
+  });
 }
 
 $("ask").addEventListener("submit", (e) => {

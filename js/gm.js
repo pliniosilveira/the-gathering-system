@@ -19,7 +19,7 @@ export const TOOLS = [
     // an empty thinking block). Tool inputs always arrive word for word.
     name: "narrate",
     description: "Speak to the player: the story text they read. This is the only way they see your narration; text written outside this tool may never reach them. Call it before offer_actions, in the same reply.",
-    input_schema: { type: "object", properties: { text: { type: "string", description: "The narration, in the player's language: plain prose, card names in [square brackets]." } }, required: ["text"] },
+    input_schema: { type: "object", properties: { text: { type: "string", description: "The narration, in the player's language: plain prose. Link people, creatures, objects and places to their cards: [Card Name|words of the story], for example [Duskwatch Recruiter|dois vigias]. The player sees only the words." } }, required: ["text"] },
   },
   {
     name: "set_location",
@@ -34,6 +34,7 @@ export const TOOLS = [
       properties: {
         card_name: { type: "string" },
         caption: { type: "string", description: "Who or what this is in the story, in a few words." },
+        count: { type: "integer", minimum: 1, maximum: 6, description: "How many of them there are, when several share this card (two guards: 2). Each one gets its own card and id. Default 1." },
         commander: { type: "boolean", description: "True for major villains, bosses and core allies (knocked out instead of killed)." },
         ally: { type: "boolean", description: "True for tokens and creatures the player controls (made by their cards, summoned, a bound pet or familiar). They show on the player's Battlefield; you still track them with update_card. Allied NPCs who act on their own stay on the story table (false)." },
         power: { type: "integer" },
@@ -155,7 +156,13 @@ export const TOOLS = [
           maxItems: 4,
           items: {
             type: "object",
-            properties: { label: { type: "string" }, test_color: COLOR, test_dc: { type: "integer" } },
+            properties: {
+              label: { type: "string" },
+              test_color: COLOR,
+              test_dc: { type: "integer" },
+              test_mode: { type: "string", enum: ["normal", "advantage", "disadvantage"], description: "Leave out when normal." },
+              test_why: { type: "string", description: "Always give it with test_color. One or two short sentences in the player's language: why this approach is a test of this color, and what gives the Advantage or Disadvantage, if any. Shown as a tooltip." },
+            },
             required: ["label"],
           },
         },
@@ -196,16 +203,17 @@ export function buildSystem(rulebook) {
 - The story takes place inside the Magic: The Gathering Multiverse. Use only in-universe planes, places, factions and characters, consistent with published lore. Never mention the card game, game companies or the real world.
 - Never put the player's own character on the table: their Living Card is already on their playmat. Tokens and creatures the player controls (made by their cards, summoned, a bound pet) get ally true and sit on the player's Battlefield; allied NPCs with their own will stay on the story table.
 - Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
+- The table must match the story: if you narrate two guards, two guards are on the table (place_card with count, or a different card for each when they differ). Only a crowd too big to count shares one card, and its caption says so.
 
 # Narration
-- Everything you tell the player goes through the narrate tool, never as plain text: text outside it may not reach them. Every reply needs it, and a scene set up without it looks to them like silence. Once you know how the moment plays out, call narrate and offer_actions together, and do not repeat narration already shown.
+- Everything you tell the player goes through the narrate tool, never as plain text: text outside it may not reach them. Every turn needs it, and a scene set up without it looks to them like silence. Narrate once per moment, in this order: first set the table (set_location, place_card, update_card), then call narrate and offer_actions together. Do not retell or summarize narration already shown.
 - Write in the language the player writes in. Second person, present tense. Keep replies between 60 and 180 words, vivid and concrete, ending on a situation that invites action.
-- Plain prose paragraphs: no markdown headings, lists or bold. Put card names in [square brackets].
-- Never decide what the player's character does, says, thinks or feels. End most replies with offer_actions (2 to 4 options, with test_color and test_dc when an option would need a test). The player may always do something else.
+- Plain prose paragraphs: no markdown headings, lists or bold. The first time a text mentions anyone or anything that has a card on the table, link it as [Card Name|words of the story]: "[Duskwatch Recruiter|Dois vigias] barram o portão." The player reads only the words and clicks them to open the card. Use [Card Name] alone only when the card's own name is what you mean, such as a card they played.
+- Never decide what the player's character does, says, thinks or feels. End most replies with offer_actions (2 to 4 options, with test_color, test_dc, test_why and any test_mode when an option would need a test). The player may always do something else.
 
 # Running the rules
 - Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
-- The player must understand a test before revealing cards. Narrate up to the moment of uncertainty, then explain the test in call_test's briefing: the attempt, the reason for the color, DC and any Advantage or Disadvantage, and what is at stake either way. The briefing appears right after your narration, so do not say the same things in both.
+- The player must understand a test before revealing cards. Narrate up to the moment of uncertainty, then explain the test in call_test's briefing: the attempt, the reason for the color, DC and any Advantage or Disadvantage, and what is at stake either way. When the player picks an option you offered with a test, use the color, DC and mode you showed, unless what they wrote or did since changes the situation. The briefing appears right after your narration, so do not say the same things in both.
 - Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). If the result has player_adjustment, the player changed the total by hand (adjustment_reason says why, when given): accept the result as final, like a fellow player at the table. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
 - <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
 - The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card. When a creature lists equipped cards, the page already adds their printed Power and Toughness: use power_with_equipment and toughness_with_equipment, never add them to its base numbers, and apply the other printed effects yourself.
@@ -265,6 +273,23 @@ const HANDOVER = new Set(["narrate", "offer_actions"]);
 export function spokenText(content) {
   return content.map((b) => (b.type === "text" ? b.text : b.type === "tool_use" && b.name === "narrate" ? b.input?.text : null))
     .filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim()).join("\n\n");
+}
+
+/** Splits story text at its card links, [Card Name] or [Card Name|words], into strings and {card, words}. */
+export function storyParts(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[([^\]|\n]{2,160})(?:\|([^\]\n]{1,160}))?\]/g)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ card: m[1].trim(), words: (m[2] || m[1]).trim() });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+/** Story text as read while it is still being written: links show only their words, and an unfinished one waits. */
+export function storyText(text) {
+  return storyParts(text).map((x) => x.words ?? x).join("").replace(/\[[^\]\n]{0,320}$/, "");
 }
 
 /** The "text" value of a narrate call whose JSON is still arriving. The SDK leaves a string out until it is complete. */

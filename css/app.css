@@ -128,6 +128,15 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .options { padding: 8px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 6px; border-top: 1px solid var(--page-2); }
 .opt { display: flex; justify-content: space-between; gap: 10px; align-items: center; text-align: left; border: 1px solid var(--page-2); background: #f5eedd; color: var(--ink); border-radius: 7px; padding: 7px 10px; font-size: 17px; }
 .opt:hover { border-color: var(--ink-soft); }
+/* why an offered test has its color and modifier: a tooltip with a mouse or keyboard, plain text on touch screens */
+.opt { position: relative; }
+.opt .why { display: flex; flex-direction: column; gap: 4px; font-size: 16px; line-height: 1.35; }
+.opt .how { font-size: 15px; opacity: .8; }
+@media (hover: hover) {
+  .opt .why { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 5; width: max-content; max-width: min(420px, 100%); padding: 9px 12px; border-radius: 7px; background: var(--ink); color: var(--page); box-shadow: 0 6px 16px rgba(0, 0, 0, .4); visibility: hidden; opacity: 0; transition: opacity .12s .15s, visibility 0s .15s; pointer-events: none; }
+  .opt:hover .why, .opt:focus-visible .why { visibility: visible; opacity: 1; }
+}
+@media (hover: none) { .opt { flex-wrap: wrap; } .opt .why { width: 100%; color: var(--ink-soft); } }
 .ask { display: flex; gap: 6px; padding: 10px 16px 14px; }
 .ask textarea { flex: 1; min-width: 0; resize: none; height: 46px; border: 1px solid var(--page-2); background: #f8f2e3; color: var(--ink); border-radius: 7px; padding: 8px 10px; font: inherit; font-size: 17px; }
 .ask button { border: 1px solid var(--ink); background: var(--ink); color: var(--page); border-radius: 7px; padding: 7px 12px; font-weight: 700; }
