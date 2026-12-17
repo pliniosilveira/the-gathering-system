@@ -7,7 +7,7 @@ import { register } from "node:module";
 const stub = "data:text/javascript,export default class Anthropic {}";
 register("data:text/javascript," + encodeURIComponent(
   `export async function resolve(s, c, next) { return s.startsWith("https://") ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(s, c); }`));
-const { GameMaster, repairHistory } = await import("../js/gm.js");
+const { GameMaster, repairHistory, spokenText } = await import("../js/gm.js");
 
 const use = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
 const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump" });
@@ -15,14 +15,18 @@ const PLACE = use("P1", "place_card", { card_name: "Shock", caption: "x" });
 const OFFER = use("O1", "offer_actions", { actions: [{ label: "Go" }] });
 const says = (...content) => ({ stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", content });
 const text = (t) => ({ type: "text", text: t });
+let n = 0;
+const tell = (t) => use(`N${++n}`, "narrate", { text: t });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 function makeGm(opts, replies, tools = {}) {
   const noop = () => {};
+  const notices = [];
   const gm = new GameMaster({ apiKey: "k", model: "a", effort: "low", system: "s", messages: [], ...opts,
-    handlers: { onSave: noop, onBusy: noop, onNotice: noop, tools: { offer_actions: () => "shown", place_card: () => ({ id: "t1" }), ...tools } } });
+    handlers: { onSave: noop, onBusy: noop, onNotice: (t) => notices.push(t), tools: { offer_actions: () => "shown", narrate: () => "shown", place_card: () => ({ id: "t1" }), ...tools } } });
   gm._request = async () => replies.shift();
+  gm.notices = notices;
   return gm;
 }
 
@@ -37,7 +41,7 @@ function assertValid(messages) {
 
 test("changing settings while a test is open keeps the conversation valid", async () => {
   let finish;
-  const gm = makeGm({}, [says(TEST), says(OFFER), says(text("ok"))], { call_test: () => new Promise((r) => { finish = r; }) });
+  const gm = makeGm({}, [says(TEST), says(tell("You land."), OFFER), says(text("ok"))], { call_test: () => new Promise((r) => { finish = r; }) });
   const turn = gm.say("jump");
   await tick();
   gm.configure({ apiKey: "k2", model: "b", effort: "high" });
@@ -91,4 +95,76 @@ test("repairHistory fixes a conversation damaged by the old Settings bug", () =>
   const before = clone(messages);
   assert.equal(repairHistory(messages), false);
   assert.deepEqual(messages, before);
+});
+
+const OFFER2 = { ...OFFER, id: "O2" };
+const hidden = { type: "thinking", thinking: "", signature: "x" }; // how Sonnet 5.5 returns text written before a tool call
+
+test("narration and choices together end the turn in one request", async () => {
+  const replies = [says(PLACE), says(tell("Fog."), OFFER), says(text("extra"))];
+  const gm = makeGm({}, replies);
+  await gm.say("start");
+  assert.equal(replies.length, 1);
+  assert.deepEqual(gm.heldResults.map((r) => r.content), ["shown", "shown"]);
+});
+
+test("narration hidden before offer_actions: the GM is asked once to use narrate", async () => {
+  const replies = [says(hidden, OFFER), says(tell("Fog."), OFFER2)];
+  const gm = makeGm({}, replies);
+  await gm.say("start");
+  assert.equal(replies.length, 0);
+  assert.match(gm.messages[2].content[0].content, /Call narrate/);
+  assert.deepEqual(gm.notices, []);
+  assertValid(gm.messages.slice(0, -1));
+});
+
+test("a short remark next to tool calls is not narration; a long one is", async () => {
+  const short = [says(text("Setting the scene."), OFFER), says(tell("Fog."), OFFER2)];
+  await makeGm({}, short).say("start");
+  assert.equal(short.length, 0);
+  const long = [says(text("Fog rolls in. ".repeat(12)), OFFER), says(text("extra"))];
+  await makeGm({}, long).say("start");
+  assert.equal(long.length, 1);
+});
+
+test("a GM that stays silent is not asked forever, and the player is told", async () => {
+  const gm = makeGm({}, [says(hidden, OFFER), says(hidden, OFFER2)]);
+  await gm.say("start");
+  assert.equal(gm.notices.length, 1);
+  assert.equal(gm.heldResults[0].content, "shown");
+});
+
+test("narration before a test does not count for its outcome", async () => {
+  const replies = [says(tell("You jump."), TEST), says(OFFER), says(tell("You land."), OFFER2)];
+  await makeGm({}, replies, { call_test: () => "success" }).say("jump");
+  assert.equal(replies.length, 0);
+});
+
+test("empty replies never stay in the history", async () => {
+  for (const replies of [[says(), says(text("Fog."))], [says(tell("Fog.")), says()]]) {
+    const gm = makeGm({}, replies);
+    await gm.say("start");
+    assert.ok(gm.messages.every((m) => m.content.length));
+    assert.deepEqual(gm.notices, []);
+  }
+});
+
+test("spokenText joins narrate calls and text in order and ignores the rest", () => {
+  assert.equal(spokenText([hidden, text("One. "), PLACE, tell("Two."), tell(" ")]), "One.\n\nTwo.");
+});
+
+test("narration streams into the log as it is written", async () => {
+  const gm = new GameMaster({ apiKey: "k", model: "claude-sonnet-5-5", effort: "low", system: "s", messages: [],
+    handlers: { onAssistantStart() {}, onAssistantDone() {}, onText: (d) => seen.push(d) } });
+  const seen = [], on = {};
+  const start = (name) => on.streamEvent({ type: "content_block_start", content_block: { type: "tool_use", name } });
+  gm.client = { beta: { messages: { stream: () => ({ on: (k, fn) => { on[k] = fn; }, finalMessage: async () => {
+    const json = (partial_json) => on.streamEvent({ type: "content_block_delta", delta: { type: "input_json_delta", partial_json } });
+    start("narrate"); json(""); json('{"te'); json('xt": "The fog'); json("\\"); json('"s\\" \\u00'); json('e9"}');
+    start("place_card"); json('{"text": "no"}');
+    start("narrate"); json('{"text":"Night."}');
+    return says(text("x"));
+  } }) } } };
+  await gm._request();
+  assert.deepEqual(seen, ["The fog", "\"s\" ", "\u00e9", "Night."]);
 });

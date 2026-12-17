@@ -15,6 +15,13 @@ const COLOR = { type: "string", enum: ["W", "U", "B", "R", "G"], description: "W
 // eager_input_streaming lets long tool inputs (memory text) stream; inputs are validated by hand below.
 export const TOOLS = [
   {
+    // Narration is a tool because Sonnet 5.5 and Opus 5.5 hide longer text written before a tool call (it comes back as
+    // an empty thinking block). Tool inputs always arrive word for word.
+    name: "narrate",
+    description: "Speak to the player: the story text they read. This is the only way they see your narration; text written outside this tool may never reach them. Call it before offer_actions, in the same reply.",
+    input_schema: { type: "object", properties: { text: { type: "string", description: "The narration, in the player's language: plain prose, card names in [square brackets]." } }, required: ["text"] },
+  },
+  {
     name: "set_location",
     description: "Show where the scene happens. Use the exact English name of a real Magic card (usually a land) whose art shows the place.",
     input_schema: { type: "object", properties: { card_name: { type: "string" }, caption: { type: "string", description: "One short line about the place, in the player's language." } }, required: ["card_name", "caption"] },
@@ -190,6 +197,7 @@ export function buildSystem(rulebook) {
 - Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
 
 # Narration
+- Everything you tell the player goes through the narrate tool, never as plain text: text outside it may not reach them. Every reply needs it, and a scene set up without it looks to them like silence. Once you know how the moment plays out, call narrate and offer_actions together, and do not repeat narration already shown.
 - Write in the language the player writes in. Second person, present tense. Keep replies between 60 and 180 words, vivid and concrete, ending on a situation that invites action.
 - Plain prose paragraphs: no markdown headings, lists or bold. Put card names in [square brackets].
 - Never decide what the player's character does, says, thinks or feels. End most replies with offer_actions (2 to 4 options, with test_color and test_dc when an option would need a test). The player may always do something else.
@@ -243,9 +251,31 @@ export function tableState(app) {
 
 const toolUses = (msg) => (msg?.role === "assistant" && Array.isArray(msg.content) ? msg.content.filter((b) => b.type === "tool_use") : []);
 
+/** Tools that only show something to the player, so the GM has nothing to react to. */
+const HANDOVER = new Set(["narrate", "offer_actions"]);
+
+/** The story text in a GM reply, in order: narrate calls plus any plain text. */
+export function spokenText(content) {
+  return content.map((b) => (b.type === "text" ? b.text : b.type === "tool_use" && b.name === "narrate" ? b.input?.text : null))
+    .filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim()).join("\n\n");
+}
+
+/** The "text" value of a narrate call whose JSON is still arriving. The SDK leaves a string out until it is complete. */
+export function partialText(json) {
+  const body = /^\s*\{\s*"text"\s*:\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)/.exec(json)?.[1];
+  if (!body) return "";
+  try { return JSON.parse(`"${body}"`); } catch { return ""; } // invalid so far: the full text still shows at the end
+}
+
+/** True when a reply really narrates. Short text next to tool calls is only a remark ("Setting the scene…"). */
+function narrates(content) {
+  const tools = content.some((b) => b.type === "tool_use");
+  return spokenText(content.filter((b) => b.type === "tool_use")) !== "" || spokenText(content).length >= (tools ? 120 : 1);
+}
+
 /** The result for a tool call whose real result was lost. */
 function lostResult(use) {
-  return use.name === "offer_actions"
+  return HANDOVER.has(use.name)
     ? { type: "tool_result", tool_use_id: use.id, content: "shown" }
     : { type: "tool_result", tool_use_id: use.id, is_error: true, content: "The page was reloaded before this finished. Ask again if it still matters." };
 }
@@ -283,6 +313,9 @@ export function repairHistory(messages) {
   }
   return changed;
 }
+
+const SILENT = "The GM set the scene but did not describe it. Ask it to narrate, or pick an action.";
+const NARRATE = "The player has seen no narration from you for this moment, only the table. Call narrate with it now, without mentioning this reminder, together with offer_actions.";
 
 export class GameMaster {
   /** openTestId: the call_test the player had not finished when the page closed; resume() picks it up. */
@@ -333,8 +366,10 @@ export class GameMaster {
         const results = await this._runTools(toolUses(this.messages[this.messages.length - 1]));
         this._pushResults([...results, { type: "text", text: resumeNote }]);
       }
+      let narrated = false, reminded = false;
       for (let step = 0; step < 12; step++) {
         const msg = await this._request();
+        if (narrates(msg.content)) narrated = true;
         this.messages.push({ role: "assistant", content: msg.content });
         this.h.onSave();
         if (msg.stop_reason === "refusal") {
@@ -349,9 +384,23 @@ export class GameMaster {
           return;
         }
         const uses = toolUses({ role: "assistant", content: msg.content });
-        if (msg.stop_reason !== "tool_use" || uses.length === 0) return;
+        if (msg.stop_reason !== "tool_use" || uses.length === 0) {
+          if (!msg.content.length) { this.messages.pop(); this.h.onSave(); } // Claude rejects empty messages in the history
+          if (narrated) return;
+          if (reminded) { this.h.onNotice(SILENT); return; }
+          reminded = true;
+          this._pushResults([{ type: "text", text: NARRATE }]);
+          continue;
+        }
         const results = await this._runTools(uses);
-        if (uses.every((u) => u.name === "offer_actions")) {
+        if (uses.some((u) => u.name === "call_test")) narrated = false; // the outcome still has to be told
+        if (uses.every((u) => HANDOVER.has(u.name)) && uses.some((u) => u.name === "offer_actions")) {
+          if (!narrated && !reminded) {
+            reminded = true;
+            this._pushResults(results.map((r) => ({ ...r, is_error: true, content: NARRATE })));
+            continue;
+          }
+          if (!narrated) this.h.onNotice(SILENT);
           // Nothing for the GM to react to yet: hand the turn to the player and send these results with their next message.
           this.heldResults = results;
           this.partialResults = [];
@@ -405,6 +454,15 @@ export class GameMaster {
     this.h.onAssistantStart();
     const stream = this.client.beta.messages.stream(params);
     stream.on("text", (delta) => this.h.onText(delta));
+    // Show narration as it is written: pass on whatever the narrate call's text has grown by.
+    let tool = null, json = "", shown = 0;
+    stream.on("streamEvent", (e) => {
+      if (e.type === "content_block_start") { tool = e.content_block.name ?? null; json = ""; shown = 0; }
+      if (tool !== "narrate" || e.type !== "content_block_delta" || e.delta.type !== "input_json_delta") return;
+      json += e.delta.partial_json;
+      const text = partialText(json);
+      if (text.length > shown) { this.h.onText(text.slice(shown)); shown = text.length; }
+    });
     const msg = await stream.finalMessage();
     this.h.onAssistantDone(msg);
     this.h.onUsage?.(msg.usage);

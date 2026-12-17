@@ -76,7 +76,7 @@ Restoring always adds a new campaign; it never replaces one you already have. Yo
 | `js/app.js` | Screens, table, playmat and the test tray. |
 | `rules/rulebook.md` | The rulebook the GM follows (v4.1). |
 
-The GM changes the table only through tools (`set_location`, `place_card`, `update_card`, `call_test`, `set_combat`, `adjust_player`, `set_player`, `move_player_card`, `give_card`, `write_memory`, `offer_actions`). It never invents a test result: `call_test` waits until you reveal your cards.
+The GM changes the table and speaks to you only through tools (`narrate`, `set_location`, `place_card`, `update_card`, `call_test`, `set_combat`, `adjust_player`, `set_player`, `move_player_card`, `give_card`, `write_memory`, `offer_actions`). It never invents a test result: `call_test` waits until you reveal your cards.
 
 ## Run it on your computer
 

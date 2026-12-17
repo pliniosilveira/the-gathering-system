@@ -1,7 +1,7 @@
 import * as R from "./rules.js";
 import * as SF from "./scryfall.js";
 import { LocalStore, DOCS, fetchPublicDoc, makeBackup, backupFileName, readBackup, freeName } from "./storage.js";
-import { GameMaster, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
+import { GameMaster, spokenText, MODELS, buildSystem, tableState, describeApiError, extractCharacter } from "./gm.js";
 
 /* ================= helpers ================= */
 
@@ -595,11 +595,12 @@ const handlers = {
     renderThinking();
     $("log").scrollTop = $("log").scrollHeight;
   },
-  onAssistantDone() {
+  onAssistantDone(msg) {
     const c = app.current;
+    const text = spokenText(msg.content);
     app.current = null;
     if (c?.el) c.el.remove();
-    if (c && c.text.trim()) logPush({ who: "gm", text: c.text.trim() });
+    if (text) logPush({ who: "gm", text });
     renderThinking();
   },
   onNotice(text) { sys(text); },
@@ -613,6 +614,7 @@ const handlers = {
     $("costChip").textContent = `≈ $${app.cost.toFixed(2)} this session`;
   },
   tools: {
+    narrate() { return "Shown to the player. Do not repeat it."; }, // onText and onAssistantDone put it in the log
     async set_location({ card_name, caption }) {
       const c = await resolveCard(card_name);
       app.state.location = { name: c?.name || card_name, caption };

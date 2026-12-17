@@ -39,7 +39,7 @@ export function install(gm) {
     await new Promise((r) => setTimeout(r, 150));
     if (s.text) for (const word of s.text.split(/(?<= )/)) this.h.onText(word);
     const msg = {
-      content: [...(s.text ? [{ type: "text", text: s.text }] : []), ...s.tools],
+      content: !s.text ? s.tools : s.tools.length ? [use("narrate", { text: s.text }), ...s.tools] : [{ type: "text", text: s.text }],
       stop_reason: s.tools.length ? "tool_use" : "end_turn",
       usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 9000 },
     };
