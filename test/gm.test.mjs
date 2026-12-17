@@ -10,7 +10,7 @@ register("data:text/javascript," + encodeURIComponent(
 const { GameMaster, repairHistory, spokenText } = await import("../js/gm.js");
 
 const use = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
-const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump" });
+const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump", briefing: "You try the jump. Red, DC 7." });
 const PLACE = use("P1", "place_card", { card_name: "Shock", caption: "x" });
 const OFFER = use("O1", "offer_actions", { actions: [{ label: "Go" }] });
 const says = (...content) => ({ stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", content });
@@ -167,4 +167,21 @@ test("narration streams into the log as it is written", async () => {
   } }) } } };
   await gm._request();
   assert.deepEqual(seen, ["The fog", "\"s\" ", "\u00e9", "Night."]);
+});
+
+test("a test called without a briefing is sent back, but one already open still resumes", async () => {
+  const { briefing, ...old } = TEST.input;
+  const OLD = use("T9", "call_test", old);
+  let asked = 0;
+  const tools = { call_test: () => { asked++; return "success"; } };
+  const fresh = makeGm({}, [says(OLD), says(tell("Again."), OFFER)], tools);
+  await fresh.say("jump");
+  assert.equal(asked, 0);
+  assert.match(fresh.messages[2].content[0].content, /briefing is required/);
+
+  const messages = [{ role: "user", content: "jump" }, { role: "assistant", content: [OLD] }];
+  const saved = makeGm({ messages, openTestId: "T9" }, [says(tell("You land."), OFFER)], tools);
+  await saved.resume("memory");
+  assert.equal(asked, 1);
+  assert.equal(saved.messages[2].content[0].content, "success");
 });

@@ -15,7 +15,7 @@ const SCRIPT = [
       use("offer_actions", { actions: [{ label: "Chase the Dodger", test_color: "R", test_dc: 7 }, { label: "Read the crowd", test_color: "U", test_dc: 5 }] }),
     ],
   }),
-  () => ({ text: "", tools: [use("call_test", { color: "R", dc: 7, mode: "advantage", reason: "Chase the Dodger" })] }),
+  () => ({ text: "The Dodger bolts between the stalls.", tools: [use("call_test", { color: "R", dc: 7, mode: "advantage", reason: "Chase the Dodger", briefing: "You try to run the Dodger down before the crowd closes. Speed and daring make it Red, and the packed market makes it DC 7. You know these alleys, so you have Advantage. Succeed and you catch them with the Globe; fail and they reach Krenko first." })] }),
   (last) => ({
     text: `The test came back: ${last}. A [Legion Warboss] steps out. Combat!`,
     tools: [

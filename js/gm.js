@@ -64,7 +64,7 @@ export const TOOLS = [
   },
   {
     name: "call_test",
-    description: "Ask the player for a Destiny Test. The player reveals cards from their Grimoire; the result (outcome, total, the Used Card they narrate) comes back as this tool's result. Never invent a result yourself.",
+    description: "Ask the player for a Destiny Test. The briefing is shown at the end of your narration, before they reveal anything. The player reveals cards from their Grimoire; the result (outcome, total, the Used Card they narrate) comes back as this tool's result. Never invent a result yourself.",
     input_schema: {
       type: "object",
       properties: {
@@ -72,8 +72,9 @@ export const TOOLS = [
         dc: { type: "integer", minimum: 1, maximum: 30 },
         mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
         reason: { type: "string", description: "What the test is for, in a few words, in the player's language." },
+        briefing: { type: "string", description: "The test explained to the player, 2 to 4 short sentences of plain prose in their language: what their character is attempting; why this color and this DC; why there is Advantage or Disadvantage, if any; what success would bring and what failure would risk. Keep facts the character cannot know secret." },
       },
-      required: ["color", "dc", "mode", "reason"],
+      required: ["color", "dc", "mode", "reason", "briefing"],
     },
   },
   {
@@ -204,6 +205,7 @@ export function buildSystem(rulebook) {
 
 # Running the rules
 - Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
+- The player must understand a test before revealing cards. Narrate up to the moment of uncertainty, then explain the test in call_test's briefing: the attempt, the reason for the color, DC and any Advantage or Disadvantage, and what is at stake either way. The briefing appears right after your narration, so do not say the same things in both.
 - Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). If the result has player_adjustment, the player changed the total by hand (adjustment_reason says why, when given): accept the result as final, like a fellow player at the table. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
 - <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
 - The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card.
@@ -332,6 +334,7 @@ export class GameMaster {
     const uses = toolUses(messages[messages.length - 1]);
     const saved = [...(held || []), ...(partial || [])];
     this.canResume = !!openTestId && uses.some((u) => u.id === openTestId);
+    this.acceptedId = this.canResume ? openTestId : null; // passed validation when it was called, perhaps by an older version
     if (this.canResume) this.partialResults = saved.filter((r) => uses.some((u) => u.id === r.tool_use_id));
     else this.heldResults = uses.map((u) => saved.find((r) => r.tool_use_id === u.id) || lostResult(u));
   }
@@ -473,7 +476,7 @@ export class GameMaster {
     const tool = TOOLS.find((t) => t.name === use.name);
     let input = use.input;
     if (typeof input === "string") { try { input = JSON.parse(input); } catch { input = null; } }
-    const err = !tool ? `Unknown tool ${use.name}` : validateInput(tool, input);
+    const err = !tool ? `Unknown tool ${use.name}` : use.id === this.acceptedId ? null : validateInput(tool, input);
     if (err) return { type: "tool_result", tool_use_id: use.id, is_error: true, content: `INVALID_INPUT: ${err}` };
     try {
       const out = await this.h.tools[use.name](input, use.id);

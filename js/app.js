@@ -657,7 +657,10 @@ const handlers = {
     call_test(i, id) {
       // The open test is part of the saved campaign: its revealed cards have left the Grimoire, so a reload must bring it back.
       const s = app.state;
-      if (s.test?.id !== id) s.test = { id, spec: i, t: null };
+      if (s.test?.id !== id) {
+        s.test = { id, spec: i, t: null };
+        if (i.briefing) logPush({ who: "gm", text: i.briefing }); // once: a resumed test already has it in the log
+      }
       saveSoon();
       return new Promise((resolve) => {
         app.test = { spec: s.test.spec, t: s.test.t, resolve };
@@ -981,7 +984,7 @@ function adjustBox(t) {
   const why = h("input", { type: "text", class: "adjust-why", placeholder: "Why? (optional, the GM sees it)", value: t.adjustReason || "" });
   why.addEventListener("input", () => { t.adjustReason = why.value; saveSoon(); });
   return h("div", { class: "btnrow adjust" },
-    h("span", {}, "Adjust total"),
+    h("span", { class: "tip", title: "Interpretive: a bonus or penalty the story justifies, if the GM allows it." }, "Adjust total"),
     h("button", { class: "step", type: "button", "aria-label": "Adjust total down", disabled: n <= -R.MAX_ADJUST, onclick: () => bump(-1) }, "−"),
     h("span", { class: "num" }, n > 0 ? `+${n}` : String(n)),
     h("button", { class: "step", type: "button", "aria-label": "Adjust total up", disabled: n >= R.MAX_ADJUST, onclick: () => bump(1) }, "+"),
@@ -1271,7 +1274,7 @@ function moveRow(name, from) {
   const targets = Object.keys(R.ZONES).filter((z) => z !== from);
   return h("div", { class: "move" },
     h("div", { class: "zone-label" }, "Move to", h("small", {}, "to fix a mistake or follow a card's effect")),
-    h("div", { class: "btnrow" }, targets.map((to) => act(cap(R.ZONES[to]), () => {
+    h("div", { class: "btnrow" }, targets.map((to) => act(to === "attached" ? "Attach to char" : cap(R.ZONES[to]), () => {
       if (R.moveCard(P(), name, from, to)) event(`Moved [${name}] by hand from my ${R.ZONES[from]} to my ${R.ZONES[to]}${to === "grimoire" ? " (shuffled in)" : ""}.`);
     }, "btn small"))));
 }
@@ -1310,7 +1313,7 @@ function inspectTable(id, before = null) {
 function pile(title, names, { shuffle = false, note = "", zone = null } = {}) {
   const list = shuffle ? [...names].sort((a, b) => a.localeCompare(b)) : [...names].reverse(); // newest first for open piles
   const detail = h("div", { class: "info pile-detail" }, h("div", { class: "note" }, `Click a card to read it${zone ? " or move it" : ""}.`));
-  const show = (n) => detail.replaceChildren(...cardInfo(n), zone ? moveRow(n, zone) : null);
+  const show = (n) => detail.replaceChildren(...[...cardInfo(n), zone ? moveRow(n, zone) : null].filter(Boolean)); // replaceChildren would print a null
   const grid = h("div", { class: "pilegrid" }, list.map((n) => cardEl(n, { onclick: () => show(n) })));
   openSheet(h("div", { class: "info pile-view" },
     h("h3", {}, `${title} · ${names.length}`),
