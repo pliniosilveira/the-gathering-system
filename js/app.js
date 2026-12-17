@@ -1458,19 +1458,40 @@ function pile(title, names, { shuffle = false, note = "", zone = null } = {}) {
 
 function editGrimoire() {
   const p = P();
+  const big = h("div", { class: "big deck-card" });
+  let shown = null;
+  const show = (n) => {
+    if (!n || n === shown) return;
+    shown = n;
+    const c = getCard(n), crit = n === p.crit.success ? "Your Critical Success card." : n === p.crit.failure ? "Your Critical Failure card." : null;
+    big.replaceChildren(...[
+      cardEl(n),
+      crit ? h("div", { class: "note" }, crit) : null,
+      c ? h("div", { class: "note" }, `Worth ${R.cardValue(c)} in a test. If you narrate it, it adds:`) : null,
+      c ? h("div", { class: "aff" }, R.COLORS.map((k) => h("span", { class: `tag ${k}`, style: { "--tc": `var(--m${k})` } }, `${R.COLOR_NAMES[k]} +${R.affinity(c.colors, k)}`))) : null,
+    ].filter(Boolean));
+  };
+  // Listed by name, so the list never gives away the order of the Grimoire.
+  const rows = (names, move, label) => names.map((n, i) => ({ n, i })).sort((a, b) => a.n.localeCompare(b.n)).map(({ n, i }) =>
+    h("div", { class: "rowline", onmouseenter: () => show(n) },
+      h("button", { class: "name", type: "button", title: "Show this card", onfocus: () => show(n), onclick: () => show(n) }, `${n} · ${R.cardValue(getCard(n))}`),
+      h("button", { class: "btn", type: "button", "aria-label": `${n}: ${label}`, onclick: () => move(i) }, label)));
   const render = () => {
+    const scrolls = [...sheet.querySelectorAll(".pile")].map((x) => x.scrollTop), keep = shown;
     const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...(p.attached || []), ...p.exile, ...p.fatigueExile];
     const v = R.validateGrimoire(deck, getCard, p.level, p.crit);
     const moveOut = (i) => { const [n] = p.grimoire.splice(i, 1); p.reserve.push(n); event(`Moved [${n}] from my Grimoire to my Reserve.`); render(); };
     const moveIn = (i) => { const [n] = p.reserve.splice(i, 1); p.grimoire.push(n); R.shuffle(p.grimoire); event(`Moved [${n}] from my Reserve into my Grimoire.`); render(); };
-    openSheet(h("div", { class: "info" },
+    openSheet(big, h("div", { class: "info" },
       h("h3", {}, "Edit Grimoire"),
-      h("div", { class: "note" }, "Swap cards at a rest. Cards in your hand, Graveyard or on the battlefield count toward the 20 but cannot be moved now."),
+      h("div", { class: "note" }, "Point at a card's name, or click it, to see the card. Swap cards at a rest. Cards in your hand, Graveyard or on the battlefield count toward the 20 but cannot be moved now."),
       h("div", { class: v.errors.length ? "callout bad" : "callout good", style: { color: "var(--ink)" } }, `${deck.length} cards · mana ${v.total} of ${v.budget} · highest CMC ${v.max} (cap ${v.cap})`, v.errors.length ? h("ul", {}, v.errors.map((e) => h("li", {}, e))) : null),
-      h("div", { class: "cols" },
-        h("div", {}, h("div", { class: "zone-label" }, "In the Grimoire"), h("div", { class: "pile" }, p.grimoire.map((n, i) => h("div", { class: "rowline" }, h("span", {}, `${n} · ${R.cardValue(getCard(n))}`), h("button", { class: "btn", type: "button", onclick: () => moveOut(i) }, "To Reserve"))))),
-        h("div", {}, h("div", { class: "zone-label" }, "In the Reserve"), h("div", { class: "pile" }, p.reserve.map((n, i) => h("div", { class: "rowline" }, h("span", {}, `${n} · ${R.cardValue(getCard(n))}`), h("button", { class: "btn", type: "button", onclick: () => moveIn(i) }, "To Grimoire")))))),
+      h("div", { class: "cols deck-cols" },
+        h("div", {}, h("div", { class: "zone-label" }, "In the Grimoire"), h("div", { class: "pile" }, rows(p.grimoire, moveOut, "To Reserve"))),
+        h("div", {}, h("div", { class: "zone-label" }, "In the Reserve"), h("div", { class: "pile" }, rows(p.reserve, moveIn, "To Grimoire")))),
       h("div", { class: "btnrow" }, act("Done", () => {}, "btn primary"))));
+    sheet.querySelectorAll(".pile").forEach((x, i) => { x.scrollTop = scrolls[i] || 0; });
+    show(keep || [...p.grimoire].sort((a, b) => a.localeCompare(b))[0] || p.reserve[0]);
   };
   render();
 }

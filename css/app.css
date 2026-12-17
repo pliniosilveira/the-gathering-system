@@ -182,8 +182,19 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .aff { display: flex; gap: 5px; flex-wrap: wrap; }
 .pile { display: flex; flex-direction: column; gap: 4px; font-size: 17px; max-height: 50vh; overflow: auto; }
 .pile .rowline { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--walnut-3); padding: 3px 0; }
-.pile .rowline button { padding: 2px 8px; font-size: 15px; }
+.pile .rowline .btn { padding: 2px 8px; font-size: 15px; }
+.pile .rowline .name { flex: 1; min-width: 0; background: none; border: 0; padding: 2px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.pile .rowline:hover .name, .pile .rowline .name:focus-visible { color: var(--brass); }
+.sheet .deck-card { width: var(--cw); display: flex; flex-direction: column; gap: 8px; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
+@media (max-width: 760px) {
+  /* On a phone the card stays in view at the top while the lists scroll under it. */
+  .sheet .deck-card { --cw: 165px; width: 100%; position: sticky; top: -16px; z-index: 3; background: var(--walnut-2); padding: 8px 0; display: grid; grid-template-columns: var(--cw) 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px; }
+  .sheet .deck-card .card { grid-row: 1 / span 3; }
+  .sheet .deck-card .aff { align-content: flex-start; }
+  .deck-cols { grid-template-columns: 1fr; }
+  .deck-cols .pile { max-height: none; }
+}
 
 /* ---------- setup ---------- */
 #setup { min-height: 100%; display: grid; place-items: start center; padding: 32px 16px 48px; }
