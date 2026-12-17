@@ -147,6 +147,12 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .mat { background: linear-gradient(var(--felt), var(--felt-2)); border-top: 3px solid #0a2222; padding: 10px 18px 8px; box-shadow: 0 -8px 20px rgba(0, 0, 0, .45); }
 .mat-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
 .mat-head h2 { font-size: 19px; color: var(--brass); }
+/* what the player can ask the GM for: words to read, with a description, not buttons */
+.acts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
+.act { position: relative; cursor: help; text-decoration: underline dotted; text-underline-offset: 4px; }
+.act .why { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; width: max-content; max-width: 340px; padding: 9px 12px; border-radius: 7px; background: var(--ink); color: var(--page); font-size: 16px; line-height: 1.35; box-shadow: 0 6px 16px rgba(0, 0, 0, .4); visibility: hidden; pointer-events: none; }
+.act:hover .why, .act:focus .why { visibility: visible; }
+@media (max-width: 700px) { .mat-head { position: relative; } .act { position: static; } .act .why { max-width: 100%; } }
 .mat-head .btn { padding: 4px 10px; font-size: 16px; background: rgba(0, 0, 0, .25); border-color: var(--stitch); }
 .zones { display: flex; gap: 10px; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
 .zone { border: 1px dashed var(--stitch); border-radius: 9px; padding: 6px 9px 8px; display: flex; flex-direction: column; gap: 6px; flex: none; }
@@ -247,7 +253,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .narrate { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .narrate textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 6px 8px; border-radius: 6px; }
 
-/* equipment and auras tucked behind the Living Card */
+/* equipment and auras tucked behind the Character Card */
 .hero-stack { position: relative; padding-top: calc(var(--n, 0) * var(--cw) * .2); flex: none; }
 .hero-stack > .card { position: relative; z-index: 2; }
 .hero-stack > .card.attached { position: absolute; left: 0; top: calc(var(--i) * var(--cw) * .2); z-index: 1; }

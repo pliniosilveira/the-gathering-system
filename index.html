@@ -48,14 +48,10 @@
   <footer class="mat" aria-label="Your playmat">
     <div class="mat-head">
       <h2>Your playmat</h2>
-      <button class="btn" id="btnTurn" type="button">Next turn</button>
-      <button class="btn" id="btnRecharge" type="button">Recharge mana (15 min)</button>
-      <button class="btn" id="btnShort" type="button">Short rest</button>
-      <button class="btn" id="btnLong" type="button">Long rest</button>
-      <button class="btn" id="btnBreath" type="button">Forced breath</button>
       <button class="btn" id="btnDeck" type="button">Edit Grimoire</button>
       <button class="btn" id="btnChar" type="button">Character</button>
-      <button class="btn" id="btnTap" type="button">Tap my card</button>
+      <span class="note" id="actsLabel">Tell the GM to:</span>
+      <ul class="acts" id="acts" aria-labelledby="actsLabel"></ul>
       <span class="note" id="matNote"></span>
     </div>
     <div class="zones" id="zones"></div>

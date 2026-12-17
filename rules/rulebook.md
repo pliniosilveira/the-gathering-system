@@ -1,4 +1,4 @@
-# MTG RPG rulebook v4.2
+# MTG RPG rulebook v4.3
 
 ·
 
@@ -8,7 +8,7 @@ Every character, enemy, place, weapon and spell in this game is a real Magic: Th
 
 | Term | Meaning |
 |---|---|
-| Living Card | The Creature card that represents your character. |
+| Character Card | The Creature card that represents your character. |
 | Grimoire | Your personal deck of 20 cards. It is used for tests and for combat. |
 | CMC (mana value) | The total mana cost printed on a card. A card that costs {2}{R} has CMC 3. |
 | DC (difficulty) | The number your test result must reach or beat. |
@@ -18,7 +18,7 @@ Every character, enemy, place, weapon and spell in this game is a real Magic: Th
 | Commander status | Protagonists and major villains. They are knocked out instead of dying, and can return to the fight. |
 | GM | The Game Master, who runs the world and sets the tests. |
 
-## 1. The character (the Living Card)
+## 1. Your character (the Character Card)
 
 Your character is a Creature card that grows over the campaign, like a Level Up card or [Figure of Destiny], and has the life total of a spellcaster.
 
@@ -32,7 +32,7 @@ Hit Points (HP): You have 20 HP at most. They are your real vitality. At 0 HP yo
 
 Keywords: You have 1 keyword ability at Level 1 and gain one more at Levels 3, 5 and 7.
 
-The Living Card stays out of tests: In Destiny Tests your Living Card adds nothing. Your identity already shows in the colors and mana costs of the 20 cards in your Grimoire.
+The Character Card stays out of tests: In Destiny Tests your Character Card adds nothing. Your identity already shows in the colors and mana costs of the 20 cards in your Grimoire.
 
 Commander status: Only protagonists, permanent core allies and major villains or arc bosses have a Command Zone. They are knocked out instead of dying and can be recast into the battle (Section 5). Common creatures and minor legendary characters die or leave the fight for good when their Toughness runs out.
 
@@ -214,6 +214,8 @@ Exhaustion (empty Grimoire): The Grimoire does not reset when it reaches 0 cards
 | Short Rest | A brief pause in a safe place | None | Graveyard returns; you may swap cards with the Reserve | Recover half of the HP you are missing, rounded down | Keep your current hand |
 | Long Rest | A safe place, such as a full night of sleep | None | Fully restored, including cards exiled by fatigue; you may swap cards with the Reserve | Back to 20 | Draw a new starting hand of 3 |
 
+Asking for a rest: You tell the GM you want to rest, and the GM decides whether the moment allows it. The GM can accept, refuse, or accept with a consequence: time runs out, a pursuer catches up, or something finds you in your sleep. If you could see the risk coming, the GM tells you before you decide. If a rest is cut short, the GM says how much of it you still recover.
+
 Cards exiled by Forced Breath return only at a Long Rest.
 
 Short Rests in a row do not stack healing: there must be a scene between them.
@@ -238,11 +240,15 @@ Combat moves to turns when the enemy survives the first blow, answers on the Sta
 
 Initiative. Whoever started the aggression acts first. If both sides are surprised, the one with Haste acts first; otherwise the winner of a quick reflex contest does, as a Red test against a DC set by the GM.
 
+The opening blow. If you start the fight with an attack or a spell, that action is part of your first turn, which is already running. Your card stays tapped if it attacked, and the mana you spent stays spent. Finish the turn with whatever mana, cards and untapped allies you have left; then the enemies take theirs.
+
 The turn. Each full turn is about 15 minutes of story time.
 
 Start: Untap your permanents, add your innate mana to your banked mana, resolve upkeep effects, and draw 1 card. The first combatant to act in a battle does not draw on their first turn.
 
-Main and combat: Play up to 1 land from your hand (this triggers Global Landfall), cast spells, creatures or equipment, and declare attacks with your character and allies.
+Main and combat: Play up to 1 land from your hand (this triggers Global Landfall), cast spells, creatures or equipment, and declare attacks with your character and allies. You can cast sorceries before or after you attack, but only on your own turn.
+
+End: Your turn ends when you say you pass, or when you have nothing useful left to do. The GM then plays the enemies' turn, and your next turn begins.
 
 The Stack (reactions). Instants and cards with Flash can be used at any time in response to the GM or to enemies. They resolve in reverse order: the last one in resolves first.
 

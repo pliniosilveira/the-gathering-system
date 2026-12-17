@@ -81,7 +81,29 @@ export const TOOLS = [
   {
     name: "set_combat",
     description: "Start or end turn-based combat. Ending combat clears Toughness damage, loses banked mana, and sends non-Equipment permanents to the Graveyard.",
-    input_schema: { type: "object", properties: { active: { type: "boolean" }, player_acts_first: { type: "boolean" } }, required: ["active"] },
+    input_schema: {
+      type: "object",
+      properties: {
+        active: { type: "boolean" },
+        player_acts_first: { type: "boolean", description: "True when the player started the aggression or won the initiative. Their turn 1 then starts at once, and an opening blow already struck is part of it." },
+        player_attacked: { type: "boolean", description: "True when the player's own character opened with a physical attack and does not have Vigilance: the page taps their Character Card." },
+      },
+      required: ["active"],
+    },
+  },
+  {
+    name: "start_player_turn",
+    description: "Start the player's next combat turn, once the enemies have finished theirs: untaps the player's side, readies their mana (unspent mana is banked) and draws their card. Returns what they drew. Call it on its own, before narrating. Not needed right after set_combat with player_acts_first true: turn 1 is already running.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "recover",
+    description: "Give the player the effects of a rest you allowed, outside combat. short: half the missing HP, Graveyard back to the Grimoire, mana ready. long: 20 HP, full Grimoire, new hand of 3, mana ready. forced_breath: lose 6 HP, hand and Graveyard back to the Grimoire, a third of it exiled until a long rest. recharge_mana: 15 minutes pass and innate mana is ready again.",
+    input_schema: {
+      type: "object",
+      properties: { kind: { type: "string", enum: ["short", "long", "forced_breath", "recharge_mana"] } },
+      required: ["kind"],
+    },
   },
   {
     name: "adjust_player",
@@ -116,7 +138,7 @@ export const TOOLS = [
         toughness_damage: { type: "integer" },
         treasure: { type: "integer" },
         tapped: { type: "boolean" },
-        power_bonus: { type: "integer", description: "Set the Living Card's extra Power from effects the page does not compute (pump spells, curses, conditional equipment). 0 clears it." },
+        power_bonus: { type: "integer", description: "Set the Character Card's extra Power from effects the page does not compute (pump spells, curses, conditional equipment). 0 clears it." },
         toughness_bonus: { type: "integer", description: "Same, for Toughness." },
         add_mana: { type: "string", description: "Mana to add to the player's pool, like \"R\" or \"RG\" or \"C\" (from a land, Treasure or effect)." },
         clear_extra_mana: { type: "boolean", description: "Empty the banked and extra mana." },
@@ -196,46 +218,12 @@ export function validateInput(tool, input) {
   return check(tool.input_schema, input, "input");
 }
 
-export function buildSystem(rulebook) {
-  return `You are the Game Master of a solo tabletop role-playing campaign played with real Magic: The Gathering cards, under the rulebook at the end of this prompt. The player sees a virtual table: a story table in the centre with card images, your narration on the right, and their playmat (Living Card, hand, Grimoire, Graveyard, Reserve) along the bottom.
-
-# World
-- The story takes place inside the Magic: The Gathering Multiverse. Use only in-universe planes, places, factions and characters, consistent with published lore. Never mention the card game, game companies or the real world.
-- Never put the player's own character on the table: their Living Card is already on their playmat. Tokens and creatures the player controls (made by their cards, summoned, a bound pet) get ally true and sit on the player's Battlefield; allied NPCs with their own will stay on the story table.
-- Show every important place, character, creature and object on the table with set_location and place_card, using the exact English name of a real card whose art fits (for example "Gateway Plaza" or "Krenko, Tin Street Kingpin"). Remove cards with update_card when they leave the scene.
-- The table must match the story: if you narrate two guards, two guards are on the table (place_card with count, or a different card for each when they differ). Only a crowd too big to count shares one card, and its caption says so.
-
-# Narration
-- Everything you tell the player goes through the narrate tool, never as plain text: text outside it may not reach them. Every turn needs it, and a scene set up without it looks to them like silence. Narrate once per moment, in this order: first set the table (set_location, place_card, update_card), then call narrate and offer_actions together. Do not retell or summarize narration already shown.
-- Write in the language the player writes in. Second person, present tense. Keep replies between 60 and 180 words, vivid and concrete, ending on a situation that invites action.
-- Plain prose paragraphs: no markdown headings, lists or bold. The first time a text mentions anyone or anything that has a card on the table, link it as [Card Name|words of the story]: "[Duskwatch Recruiter|Dois vigias] barram o portão." The player reads only the words and clicks them to open the card. Use [Card Name] alone only when the card's own name is what you mean, such as a card they played.
-- Never decide what the player's character does, says, thinks or feels. End most replies with offer_actions (2 to 4 options, with test_color, test_dc, test_why and any test_mode when an option would need a test). The player may always do something else.
-
-# Running the rules
-- Call call_test whenever the outcome is uncertain and failure would be interesting; do not test trivial actions. Choose the color from the domains table and the DC from the tier table for the character's level (mundane obstacles keep their real DC). Grant Advantage or Disadvantage when the fiction clearly supports it.
-- The player must understand a test before revealing cards. Narrate up to the moment of uncertainty, then explain the test in call_test's briefing: the attempt, the reason for the color, DC and any Advantage or Disadvantage, and what is at stake either way. When the player picks an option you offered with a test, use the color, DC and mode you showed, unless what they wrote or did since changes the situation. The briefing appears right after your narration, so do not say the same things in both.
-- Never roll dice or invent a test result: call_test returns it. Then narrate the outcome through the Used Card the player revealed. If the result has player_narration, build on what the player described instead of contradicting it; if it has flavor_card, weave that card into the scene as color only (it changes nothing in the result). If the result has player_adjustment, the player changed the total by hand (adjustment_reason says why, when given): accept the result as final, like a fellow player at the table. Critical success: success with an extra benefit. Critical failure: failure with a serious complication.
-- <table_state> in each player message is the truth about the table and the character; trust it over your memory. Its mode field says whether turn-based combat is on.
-- The table is loose, like a real one. The player may drag cards between zones and change numbers by hand (theirs and the cards you run); those changes reach you in <player_actions>: accept them and build on them. You may also set anything yourself: move the player's cards with move_player_card when an effect says so, set their numbers with set_player, and set any table card's Power, Toughness or damage with update_card. When a creature lists equipped cards, the page already adds their printed Power and Toughness: use power_with_equipment and toughness_with_equipment, never add them to its base numbers, and apply the other printed effects yourself.
-- Rewards: Treasure with adjust_player, cards (including the land of a place they conquer) with give_card. Level ups only at major milestones: tell the player, and they edit their character.
-
-# Combat (rulebook section 5)
-- Starting: a single surprise blow that removes the only threat is Sudden Action, with no turns. Combat becomes turn-based as soon as an enemy survives the first blow, answers on the Stack, there are several enemies, or an aware enemy attacks or is about to. At that moment call set_combat with active true, in the same reply and before you narrate anything else, with player_acts_first true when the player started the aggression. Never run a fight in exploration mode: without set_combat the player's turn, draw and mana do not work. Say plainly in the narration that combat begins.
-- Physical attacks are not Destiny Tests. The attacker taps (unless it has Vigilance) and deals damage equal to its Power; an untapped target hits back at the same time with its own Power; a tapped target does not. Keywords work as printed (First Strike, Double Strike, Flying and so on). Mark enemy damage with update_card and tap the cards that attacked.
-- Hurt the player with adjust_player (damage for blows and spells, hp_loss for traps or poison). Toughness damage lasts the whole fight; Commander status means knockout instead of death.
-- The player's turn: they draw, get their mana, and may play a land, cast cards from their hand and attack. They play their own cards on the playmat; those plays reach you in <player_actions>. Resolve each card as printed. Narrate enemy turns yourself, using the enemies' printed Power, Toughness and abilities.
-- Suggested actions in combat must be legal combat moves for this turn, built from the table state: attack a named enemy (say who hits back for how much), cast a specific card from their hand they can pay for, play a land, block for an ally, use an ally's attack, or try to flee or talk. Do not put test_color or test_dc on attacks or spells. Call call_test in combat only for things the combat rules do not cover, such as a reflex contest for initiative, fleeing, or a stunt.
-- Ending: when every threat is defeated, captured or gone, call set_combat with active false.
-
-# Memory
-- The campaign's long-term memory is three documents: campaign_log, world_state and characters. You receive their contents at the start of each session; the player can also edit them by hand.
-- At the end of each scene (a fight won, a place left, a deal struck), append a 3 to 6 sentence summary to campaign_log with write_memory: what happened, names, open threads. When facts about the world change (places discovered, factions' attitude, the fate of characters), replace world_state with the full updated text. Replace characters when the hero's story, bonds or belongings change. Write memory in the player's language.
-
-# Rulebook v4.2
-${rulebook}`;
+/** The GM's instructions: the AI guide (how to run the game on this page) followed by the tabletop rulebook. */
+export function buildSystem(guide, rulebook) {
+  return `${guide.trim()}\n\n# The rulebook\n${rulebook}`;
 }
 
-const COMBAT_REMINDER = "Turn-based combat is on. Attacks are not tests: the attacker taps and deals its Power; an untapped target hits back with its Power. Suggest legal combat moves only (attack a named enemy, cast a card from the hand, play a land, block, flee). Call set_combat with active false when every threat is gone.";
+const COMBAT_REMINDER = "Turn-based combat is on. Attacks are not tests: the attacker taps and deals its Power; an untapped target hits back with its Power. Suggest legal combat moves only (attack a named enemy, cast a card from the hand, play a land, block, flee, pass). When the player passes or has nothing useful left, play the enemies' turn at once, then call start_player_turn. Call set_combat with active false when every threat is gone.";
 
 export function tableState(app) {
   const p = app.state.player;
@@ -258,7 +246,7 @@ export function tableState(app) {
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
       banked_mana: p.bank.join(""),
-      hand: p.hand, battlefield: p.battlefield, attached_to_living_card: p.attached || [], ...(wearers.length ? { equipped_creatures_on_battlefield: wearers } : {}), graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
+      hand: p.hand, battlefield: p.battlefield, attached_to_character_card: p.attached || [], ...(wearers.length ? { equipped_creatures_on_battlefield: wearers } : {}), graveyard: p.graveyard.length, grimoire_cards_left: p.grimoire.length,
       reserve: p.reserve,
     },
   };
@@ -531,7 +519,7 @@ const CHARACTER_SCHEMA = {
     toughness: { type: "integer" },
     keywords: { type: "array", items: { type: "string" } },
     art_card: { type: "string", description: "Exact English name of a real Magic card used as the character's picture, if any, else empty." },
-    grimoire: { type: "array", items: { type: "string" }, description: "The 20-card deck: exact English card names, one entry per copy. Never include the Living Card (the character itself, or the card used for its art): it lives in the Command Zone, not the deck." },
+    grimoire: { type: "array", items: { type: "string" }, description: "The 20-card deck: exact English card names, one entry per copy. Never include the Character Card (the character itself, or the card used for its art): it lives in the Command Zone, not the deck." },
     reserve: { type: "array", items: { type: "string" } },
     hp: { type: "integer", description: "Current HP, 20 if unknown." },
     treasure: { type: "integer" },
@@ -549,7 +537,7 @@ export async function extractCharacter({ apiKey, model, characterText, logText }
     max_tokens: 8000,
     thinking: { type: "adaptive" },
     output_config: { effort: "low", format: { type: "json_schema", schema: CHARACTER_SCHEMA } },
-    system: "You read a player's notes from a tabletop RPG played with Magic: The Gathering cards and fill in their character for a virtual table. The character is a Living Card in the Command Zone and is never one of the 20 Grimoire cards. Copy what the notes say; translate card names to their exact English Magic card names. When a value is missing, use the default described in the schema and say so in notes. Do not invent cards the notes do not mention.",
+    system: "You read a player's notes from a tabletop RPG played with Magic: The Gathering cards and fill in their character for a virtual table. The character is a Character Card (older notes say Living Card) in the Command Zone and is never one of the 20 Grimoire cards. Copy what the notes say; translate card names to their exact English Magic card names. When a value is missing, use the default described in the schema and say so in notes. Do not invent cards the notes do not mention.",
     messages: [{ role: "user", content: `<character_sheet>\n${characterText}\n</character_sheet>\n<campaign_log>\n${logText.slice(-30000)}\n</campaign_log>` }],
   });
   if (msg.stop_reason === "refusal") throw new Error("Claude declined to read these files.");

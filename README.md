@@ -52,10 +52,10 @@ Restoring always adds a new campaign; it never replaces one you already have. Yo
 
 ## How a session goes
 
-1. **Setup:** paste your Claude key and create a campaign: a premise for the GM, your Living Card (level, mana cost, Power/Toughness, keywords) and a 20-card Grimoire. The page checks your deck against the rules (budget, card cap, singleton, critical cards) using Scryfall.
+1. **Setup:** paste your Claude key and create a campaign: a premise for the GM, your Character Card (level, mana cost, Power/Toughness, keywords) and a 20-card Grimoire. The page checks your deck against the rules (budget, card cap, singleton, critical cards) using Scryfall.
 2. **Play:** the GM narrates on the right and places cards on the table. Click a suggested action or type anything. Write in any language: the GM answers in yours.
 3. **Tests:** when the GM calls for one, a tray opens on the table. Reveal the cards, choose which one you narrate, use Effort if you want, and confirm. The result goes back to the GM.
-4. **Your playmat:** play cards from your hand, track HP, Toughness damage, mana and Treasure, take rests, and swap cards with your Reserve. Your table actions are sent to the GM with your next message.
+4. **Your playmat:** play cards from your hand, track HP, Toughness damage, mana and Treasure, and swap cards with your Reserve. Actions are not buttons: a short guide lists what you can ask for, and you tell the GM, who can refuse a rest or make it cost you. Your table actions are sent to the GM with your next message.
 5. **Memory:** at the end of each scene the GM updates three notes saved in your browser: *Campaign log*, *World state* and *Characters*. Click **Campaign memory** to read them. If you imported Google Docs, new notes wait there for you to copy into your docs.
 
 ## Privacy and security
@@ -74,9 +74,12 @@ Restoring always adds a new campaign; it never replaces one you already have. Yo
 | `js/storage.js` | Campaign storage in the browser, backup files, and reading Google Docs shared by link. |
 | `js/scryfall.js` | Card lookups and images, cached in the browser. |
 | `js/app.js` | Screens, table, playmat and the test tray. |
-| `rules/rulebook.md` | The rulebook the GM follows (v4.2). |
+| `rules/rulebook.md` | The rulebook for people (v4.3). It has everything needed to play at a physical table, and nothing about this page. |
+| `rules/gm-guide.md` | The guide for the AI GM: how to run those rules on this page, with its tools. |
 
-The GM changes the table and speaks to you only through tools (`narrate`, `set_location`, `place_card`, `update_card`, `call_test`, `set_combat`, `adjust_player`, `set_player`, `move_player_card`, `give_card`, `write_memory`, `offer_actions`). It never invents a test result: `call_test` waits until you reveal your cards.
+The GM changes the table and speaks to you only through tools (`narrate`, `set_location`, `place_card`, `update_card`, `call_test`, `set_combat`, `start_player_turn`, `recover`, `adjust_player`, `set_player`, `move_player_card`, `give_card`, `write_memory`, `offer_actions`). It never invents a test result: `call_test` waits until you reveal your cards.
+
+The AI GM reads both files in `rules/`. When a rule changes, write the rule itself in the rulebook, in words that work at a physical table, and put anything about tools, buttons or the page in the GM guide.
 
 ## Run it on your computer
 

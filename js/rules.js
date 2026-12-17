@@ -1,4 +1,4 @@
-// Pure game rules (rulebook v4.2). No DOM, no network: the browser app and the Node tests share it.
+// Pure game rules (rulebook v4.3). No DOM, no network: the browser app and the Node tests share it.
 // Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
 
 export const COLORS = ["W", "U", "B", "R", "G"];
@@ -312,7 +312,7 @@ export function finishTest(p, test, getCard, rng = Math.random) {
 /* ---------------- damage, rests, combat ---------------- */
 
 /** Body and Soul: damage goes to Toughness first; the blow that empties it knocks out and spills the excess to HP. */
-/** Colors among the permanents the player controls: the Living Card, attachments and non-land cards on the battlefield. */
+/** Colors among the permanents the player controls: the Character Card, attachments and non-land cards on the battlefield. */
 export function colorsInPlay(p, getCard) {
   const set = new Set(p.colors || []);
   for (const n of [...(p.attached || []), ...(p.battlefield || [])]) {
@@ -432,6 +432,7 @@ export function standUp(p) {
 export function shortRest(p, rng = Math.random) {
   const healed = Math.floor((MAX_HP - p.hp) / 2);
   p.hp += healed;
+  p.spent = p.innate.map(() => false);
   p.grimoire.push(...p.graveyard);
   p.graveyard = [];
   shuffle(p.grimoire, rng);
@@ -488,7 +489,7 @@ export function endCombat(p, getCard, rng = Math.random) {
     else p.graveyard.push(n);
   }
   p.battlefield = keep;
-  // Equipment stays on the Living Card after combat; Auras and other attachments fall off.
+  // Equipment stays on the Character Card after combat; Auras and other attachments fall off.
   p.attached = (p.attached || []).filter((n) => {
     if (getCard(n)?.equipment) return true;
     p.graveyard.push(n);
@@ -529,7 +530,7 @@ export function combatHint(state) {
 export const ZONES = {
   hand: "hand",
   battlefield: "battlefield",
-  attached: "Living Card (attached)",
+  attached: "Character Card (attached)",
   graveyard: "Graveyard",
   grimoire: "Grimoire",
   reserve: "Reserve",
@@ -554,8 +555,8 @@ export function moveCard(p, name, from, to, rng = Math.random) {
   return true;
 }
 
-/** True when a card name is the player's own Living Card (its art card or its name), which never goes on the story table. */
-export function isLivingCard(p, name) {
+/** True when a card name is the player's own Character Card (its art card or its name), which never goes on the story table. */
+export function isCharacterCard(p, name) {
   const n = String(name || "").trim().toLowerCase();
   return !!n && (n === String(p.art || "").trim().toLowerCase() || n === String(p.name || "").trim().toLowerCase());
 }

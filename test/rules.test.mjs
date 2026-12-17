@@ -160,7 +160,7 @@ test("end of combat: equipment stays, the rest goes, hand capped at 4", () => {
   assert.equal(p.dmg, 0);
 });
 
-test("end of combat: attached Equipment stays on the Living Card, Auras fall off", () => {
+test("end of combat: attached Equipment stays on the Character Card, Auras fall off", () => {
   const p = player(["Mountain"]);
   p.attached = ["Swiftfoot Boots", "Rancor"];
   R.endCombat(p, (n) => (n === "Rancor" ? { name: n, cmc: 1, colors: ["G"], type: "Enchantment — Aura" } : getCard(n)), fixedRng);
@@ -270,13 +270,13 @@ test("moveCard moves one copy between any two zones", () => {
   assert.equal(R.moveCard(p, "Bolt Bend", "hand", "library"), false, "unknown zone");
 });
 
-test("isLivingCard spots the player's own card by art or name", () => {
+test("isCharacterCard spots the player's own card by art or name", () => {
   const p = { name: "Varek", art: "Dragonmaster Outcast" };
-  assert.equal(R.isLivingCard(p, "Dragonmaster Outcast"), true);
-  assert.equal(R.isLivingCard(p, " dragonmaster outcast "), true);
-  assert.equal(R.isLivingCard(p, "Varek"), true);
-  assert.equal(R.isLivingCard(p, "Dragon Hatchling"), false);
-  assert.equal(R.isLivingCard({ name: "", art: "" }, ""), false);
+  assert.equal(R.isCharacterCard(p, "Dragonmaster Outcast"), true);
+  assert.equal(R.isCharacterCard(p, " dragonmaster outcast "), true);
+  assert.equal(R.isCharacterCard(p, "Varek"), true);
+  assert.equal(R.isCharacterCard(p, "Dragon Hatchling"), false);
+  assert.equal(R.isCharacterCard({ name: "", art: "" }, ""), false);
 });
 
 test("Conqueror's Flail counts colors among permanents; a manual bonus adds on top", () => {
@@ -285,7 +285,7 @@ test("Conqueror's Flail counts colors among permanents; a manual bonus adds on t
     Rancor: { cmc: 1, colors: ["G"], type: "Enchantment — Aura", text: "Enchanted creature gets +2/+0 and has trample." },
   };
   const gc = (n) => (cards[n] ? { name: n, ...cards[n] } : getCard(n));
-  const p = player(["Mountain"]); // Living Card is {R}{G}
+  const p = player(["Mountain"]); // Character Card is {R}{G}
   p.power = 2; p.toughness = 2;
   p.attached = ["Conqueror's Flail"];
   p.battlefield = ["Forest"]; // lands are colorless permanents
@@ -324,4 +324,11 @@ test("equipment on another creature stays in the player's cards, boosts it, and 
   R.moveCard(p, "Axe", "battlefield", "attached");
   assert.deepEqual([p.attached, p.battlefield, p.worn], [["Axe"], [], []]);
   assert.equal(R.equipTo(p, "Axe", "hand", "t3"), false); // not in that zone: nothing changes
+});
+
+test("a short rest readies spent mana, since it lasts longer than the 15 minutes mana needs", () => {
+  const p = player(["Mountain", "Forest"]);
+  p.spent = p.innate.map(() => true);
+  R.shortRest(p);
+  assert.deepEqual(p.spent, p.innate.map(() => false));
 });

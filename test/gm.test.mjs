@@ -7,7 +7,7 @@ import { register } from "node:module";
 const stub = "data:text/javascript,export default class Anthropic {}";
 register("data:text/javascript," + encodeURIComponent(
   `export async function resolve(s, c, next) { return s.startsWith("https://") ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(s, c); }`));
-const { GameMaster, repairHistory, spokenText, storyParts, storyText } = await import("../js/gm.js");
+const { GameMaster, TOOLS, buildSystem, repairHistory, spokenText, storyParts, storyText } = await import("../js/gm.js");
 
 const use = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
 const TEST = use("T1", "call_test", { color: "R", dc: 7, mode: "normal", reason: "Jump", briefing: "You try the jump. Red, DC 7." });
@@ -192,4 +192,18 @@ test("story links show their words and keep the card; unfinished ones wait while
   assert.equal(storyText("[Duskwatch Recruiter|Dois vigias] e [Shock"), "Dois vigias e ");
   assert.equal(storyText("[Shock|um raio"), "");
   assert.deepEqual(storyParts("plain"), ["plain"]);
+});
+
+test("the rulebook is for people at a table; the GM guide is for the AI and names only real tools", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const read = (f) => readFile(new URL(`../rules/${f}`, import.meta.url), "utf8");
+  const [rulebook, guide] = [await read("rulebook.md"), await read("gm-guide.md")];
+  const names = TOOLS.map((t) => t.name);
+  const fields = new Set(["table_state", "player_actions", ...JSON.stringify(TOOLS).match(/[a-z]+(?:_[a-z]+)+/g)]);
+  assert.deepEqual(rulebook.match(/[a-z]+_[a-z_]+|\b(?:tool|click|button|web ?page|browser|playmat|app|AI)\b/gi), null, "no page or tool wording in the rulebook");
+  for (const n of names) assert.ok(guide.includes(n), `the guide explains ${n}`);
+  const known = ["player_narration", "flavor_card", "player_adjustment", "adjustment_reason", "power_with_equipment", "toughness_with_equipment", "campaign_log", "world_state"];
+  for (const w of guide.match(/[a-z]+(?:_[a-z]+)+/g)) assert.ok(fields.has(w) || known.includes(w), `the guide names something that does not exist: ${w}`);
+  const system = buildSystem(guide, rulebook);
+  assert.ok(system.includes(guide.trim()) && system.endsWith(rulebook));
 });

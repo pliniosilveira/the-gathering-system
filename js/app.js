@@ -71,7 +71,7 @@ function setKey(k, remember) {
 
 /* ================= app state ================= */
 
-const app = { store: null, id: null, state: null, gm: null, test: null, rulebook: null, current: null, cost: 0, busy: false };
+const app = { store: null, id: null, state: null, gm: null, test: null, rulebook: null, guide: null, turnStarted: false, current: null, cost: 0, busy: false };
 const getCard = (n) => (n && (app.state?.cards?.[n] || SF.cached(n))) || null;
 const P = () => app.state.player;
 
@@ -272,7 +272,7 @@ function viewNew(pre = SAMPLE, imported = null) {
     h("div", { class: "fields" }, field("Campaign name", f.campaign), field("Critical cards", f.mode),
       field(imported ? "Story so far" : "Premise for the GM", f.premise, imported ? "A short summary for this table; the GM also reads your full campaign log." : "Plane, starting place, who your character is and why the story starts. Any language: the GM answers in yours.", true)),
     freeBox,
-    h("h2", {}, "Your Living Card"),
+    h("h2", {}, "Your Character Card"),
     levelHint,
     h("div", { class: "fields" },
       field("Character name", f.name), field("Level", f.level), field("Mana cost", f.cost, "Like {R}{G} or {1}{B}"),
@@ -354,12 +354,12 @@ function viewImport() {
     try {
       const extract = new URLSearchParams(location.search).has("fake-gm") ? (await import("../test/fake-gm.js")).fakeExtract : extractCharacter;
       const x = await extract({ apiKey: apiKey(), model: settings.model, characterText: picked.characters.text, logText: picked.campaign_log.text });
-      // The Living Card is the character itself, never a Grimoire card, even if the notes list it with the deck.
+      // The Character Card is the character itself, never a Grimoire card, even if the notes list it with the deck.
       const self = new Set([x.name, x.art_card].filter(Boolean).map((n) => n.trim().toLowerCase()));
       const dropped = x.grimoire.filter((n) => self.has(n.trim().toLowerCase()));
       if (x.grimoire.length > 20 && dropped.length) {
         x.grimoire = x.grimoire.filter((n) => !self.has(n.trim().toLowerCase()));
-        x.notes = `${x.notes ? x.notes + " " : ""}Removed ${dropped.join(", ")} from the Grimoire: that is your Living Card, which stays out of the deck.`;
+        x.notes = `${x.notes ? x.notes + " " : ""}Removed ${dropped.join(", ")} from the Grimoire: that is your Character Card, which stays out of the deck.`;
       }
       viewNew({
         campaign: x.campaign_name, premise: x.story_so_far, name: x.name, level: x.level, cost: x.mana_cost, power: x.power, toughness: x.toughness,
@@ -410,7 +410,7 @@ function characterSheet(state) {
   const all = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...(p.attached || []), ...p.exile, ...p.fatigueExile];
   return `# ${p.name}
 
-Level ${p.level} Living Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Keywords: ${p.keywords.join(", ") || "none"}.
+Level ${p.level} Character Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Keywords: ${p.keywords.join(", ") || "none"}.
 
 Critical Success: ${p.crit.success}. Critical Failure: ${p.crit.failure}.
 
@@ -507,12 +507,13 @@ async function enterGame(id, state, docs, mode) {
   state.pending ??= [];
   state.memoryQueue ??= [];
   // The player's own card lives on the playmat; drop copies the GM put on the story table.
-  state.table = (state.table || []).filter((t) => !R.isLivingCard(state.player, t.name));
+  state.table = (state.table || []).filter((t) => !R.isCharacterCard(state.player, t.name));
   state.chat ??= { messages: [], held: [] };
   if (state.chat.messages.length > 160 && !state.test) state.chat = { messages: [], held: [] }; // start a fresh conversation; memory docs carry the story
   app.rulebook ??= await (await fetch("rules/rulebook.md")).text();
+  app.guide ??= await (await fetch("rules/gm-guide.md")).text();
   app.gm = new GameMaster({
-    apiKey: apiKey(), model: settings.model, effort: settings.effort, system: buildSystem(app.rulebook),
+    apiKey: apiKey(), model: settings.model, effort: settings.effort, system: buildSystem(app.guide, app.rulebook),
     messages: state.chat.messages, held: state.chat.held, partial: state.chat.partial, openTestId: state.test?.id, handlers,
   });
   const openTest = app.gm.canResume;
@@ -544,6 +545,7 @@ async function enterGame(id, state, docs, mode) {
 
 function send(text, { silent = false } = {}) {
   const s = app.state;
+  app.turnStarted = false;
   if (!silent) logPush({ who: "you", text });
   const events = s.pending.splice(0);
   const parts = [];
@@ -623,7 +625,7 @@ const handlers = {
     },
     async place_card(i) {
       const c = await resolveCard(i.card_name);
-      if (R.isLivingCard(P(), c?.name || i.card_name)) return { placed: false, note: "That is the player's own Living Card. It is already on their playmat, so it is not placed on the story table." };
+      if (R.isCharacterCard(P(), c?.name || i.card_name)) return { placed: false, note: "That is the player's own Character Card. It is already on their playmat, so it is not placed on the story table." };
       const [pp, tt] = (c?.pt || "").split("/").map((x) => parseInt(x, 10));
       const count = Math.min(6, Math.max(1, i.count || 1));
       const placed = Array.from({ length: count }, (_, k) => ({
@@ -669,17 +671,52 @@ const handlers = {
         $("tray").scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
     },
-    set_combat({ active, player_acts_first }) {
+    set_combat({ active, player_acts_first, player_attacked }) {
       const s = app.state, p = P();
       if (active) {
-        s.combat = true; s.turn = 0; s.playerFirst = !!player_acts_first;
+        if (s.combat && s.turn > 0) return { combat: true, turn: s.turn, note: "Combat was already on; nothing changed." };
+        // Whoever starts the fight is already in turn 1: the opening blow belongs to it, so nothing untaps and no mana comes back.
+        s.combat = true; s.playerFirst = !!player_acts_first; s.turn = s.playerFirst ? 1 : 0;
         R.startCombat(p);
-        banner(`⚔ Combat begins. ${s.playerFirst ? "You act first: you skip the draw on your first turn." : "The enemy acts first."} Press “Begin turn 1” on your playmat when your turn comes.`);
+        if (player_attacked) p.tapped = true;
+        banner(`⚔ Combat begins. ${s.playerFirst ? `This is your turn 1${player_attacked ? ", and your attack was part of it" : ""}: say what you do, and say when you pass.` : "The enemy acts first."}`);
         renderAll();
-        return { combat: true };
+        return { combat: true, turn: s.turn, player_tapped: p.tapped };
       }
       const r = endCombatNow();
       return { combat: false, ...r };
+    },
+    start_player_turn() {
+      const s = app.state, p = P();
+      if (!s.combat) return { started: false, note: "Combat is off, so there are no turns. Call set_combat first." };
+      if (app.turnStarted) return { started: false, turn: s.turn, note: "The player's turn has already started and they have not acted yet. Narrate and offer their moves." };
+      app.turnStarted = true;
+      s.turn++;
+      for (const t of s.table) if (t.ally) t.tapped = false;
+      const r = R.combatTurn(p, { skipDraw: s.turn === 1 && s.playerFirst, bank: s.turn > 1 });
+      sys(`Your turn ${s.turn}: you untap, your innate mana is ready${s.turn > 1 ? ", unspent mana is banked" : ""}, and you ${r.skipped ? "skip the draw on your first turn" : r.card ? `draw ${r.card}` : "cannot draw: 2 HP lost to exhaustion"}.`);
+      renderAll();
+      return { started: true, turn: s.turn, drew: r.card, ...(r.exhaustion ? { exhaustion_hp_lost: r.exhaustion, hp: p.hp } : {}), hand: p.hand, mana_ready: p.innate.join(""), banked_mana: p.bank.join("") };
+    },
+    recover({ kind }) {
+      const p = P();
+      if (app.state.combat) return { done: false, note: "Combat is on, and rests happen outside combat. Refuse it in the story, or call set_combat with active false first if the fight is over." };
+      const out = {};
+      if (kind === "short") {
+        out.healed = R.shortRest(p).healed;
+        sys(`Short Rest: your Graveyard returns to the Grimoire, your mana is ready and you recover ${out.healed} HP. Your hand stays. You may swap cards with your Reserve.`);
+      } else if (kind === "long") {
+        R.longRest(p);
+        sys("Long Rest: back to 20 HP, everything returns to the Grimoire, your mana is ready and you draw a new hand of 3. You may swap cards with your Reserve.");
+      } else if (kind === "forced_breath") {
+        out.exiled = R.forcedBreath(p).exiled.length;
+        sys(`Forced Breath: you lose 6 HP, your hand and Graveyard return to the Grimoire, and ${out.exiled} random cards are exiled until a Long Rest. You have no cards in hand.`);
+      } else {
+        p.spent = p.innate.map(() => false);
+        sys("About 15 minutes pass: your innate mana is ready again.");
+      }
+      renderMat();
+      return { done: true, ...out, hp: p.hp, hand: p.hand, grimoire_cards_left: p.grimoire.length };
     },
     adjust_player(i) {
       const p = P(), out = {};
@@ -877,7 +914,7 @@ function cardEl(name, { onclick, label, living } = {}) {
     h("span", { class: "frame" },
       h("span", { class: "c-top" }, h("span", {}, living ? living.name : name), h("span", { class: "c-cost" }, costPips(living ? living.cost : c?.cost))),
       h("span", { class: "c-art" }, living ? living.keywords.join(", ") : ""),
-      h("span", { class: "c-type" }, living ? `Living Card · Level ${living.level}` : c?.type || "Unknown card")),
+      h("span", { class: "c-type" }, living ? `Character Card · Level ${living.level}` : c?.type || "Unknown card")),
     living ? livingPT(living) : c?.pt ? h("span", { class: "c-pt" }, c.pt) : null);
   const src = living ? getCard(living.art)?.image : c?.image;
   if (src) {
@@ -1157,10 +1194,10 @@ function renderMat() {
   const zones = [];
   p.attached ??= [];
   R.refreshWorn(p, s.table, getCard);
-  R.refreshBoost(p, getCard); // before the Living Card is drawn, so its Power/Toughness is current
+  R.refreshBoost(p, getCard); // before the Character Card is drawn, so its Power/Toughness is current
   // command zone
-  let [z, c] = zone("Command zone", "your Living Card", false, "attached");
-  const hero = cardEl(p.art || "", { living: p, label: `${p.name}, your Living Card: open the character sheet`, onclick: characterView });
+  let [z, c] = zone("Command zone", "your Character Card", false, "attached");
+  const hero = cardEl(p.art || "", { living: p, label: `${p.name}, your Character Card: open the character sheet`, onclick: characterView });
   if (p.tapped) hero.classList.add("tapped");
   if (p.down) hero.classList.add("down");
   const pool = h("div", { class: "pool" },
@@ -1172,7 +1209,8 @@ function renderMat() {
     stepper("Toughness damage", `${p.dmg}/${R.toughnessOf(p)}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { const r = R.applyDamage(p, 1, getCard); if (r.equipmentFell?.length) sys(`Knocked out: ${r.equipmentFell.join(", ")} fell off. Equip it again outside combat.`); renderMat(); saveSoon(); }),
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
     h("div", { class: "line" }, h("span", {}, "Mana"), pool),
-    p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Living Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
+    h("button", { class: `btn small tap${p.tapped ? " on" : ""}`, type: "button", title: "Tap your Character Card when it attacks or acts", onclick: () => { toggleTap(); renderMat(); saveSoon(); } }, p.tapped ? "Untap" : "Tap"),
+    p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Character Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
   const stack = fan(p.attached.map((n, i) => {
     const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
     el.title = `${n}, attached to you`;
@@ -1221,51 +1259,38 @@ function renderMat() {
   }
   $("zones").replaceChildren(...zones);
 
-  $("btnTurn").hidden = !s.combat;
-  $("btnTurn").textContent = s.turn === 0 ? "Begin turn 1" : "Next turn";
-  $("btnRecharge").hidden = s.combat;
-  $("btnTap").textContent = p.tapped ? "Untap my card" : "Tap my card";
-  // Rests are meant for outside combat, but the table trusts the player: nothing is locked.
-  $("matNote").textContent = s.combat ? `Combat · turn ${s.turn} · about ${s.turn * 15} minutes in` : "Exploration: your hand stays fixed until a rest.";
+  $("acts").replaceChildren(...ACTS[s.combat ? "combat" : "exploration"].map(([name, what], i) =>
+    h("li", { class: "act", tabindex: "0", "aria-describedby": `act${i}` }, name, h("span", { class: "why", role: "tooltip", id: `act${i}` }, what))));
+  $("matNote").textContent = s.combat ? `about ${s.turn * 15} minutes in` : "";
   const chip = $("modeChip");
   chip.textContent = s.combat ? `Combat · turn ${s.turn}` : "Exploration";
   chip.className = "chip mode" + (s.combat ? " combat" : "");
 }
 
-$("btnTurn").addEventListener("click", () => {
-  const s = app.state, p = P();
-  s.turn++;
-  const r = R.combatTurn(p, { skipDraw: s.turn === 1 && s.playerFirst, bank: s.turn > 1 });
-  const drew = r.skipped ? "skip the draw on your first turn" : r.card ? `draw ${r.card}` : "cannot draw: 2 HP lost to exhaustion";
-  event(`Started my combat turn ${s.turn} (${drew.replace("your", "my")}).`);
-  sys(`Turn ${s.turn}: you untap, your innate mana is ready${s.turn > 1 ? ", unspent mana is banked" : ""}, and you ${drew}.`);
-  renderMat();
-});
-$("btnRecharge").addEventListener("click", () => { P().spent = P().innate.map(() => false); event("Spent 15 minutes recharging my innate mana."); renderMat(); });
-$("btnShort").addEventListener("click", () => {
-  const r = R.shortRest(P());
-  event(`Took a Short Rest (recovered ${r.healed} HP; Graveyard shuffled back).`);
-  sys(`Short Rest: your Graveyard returns to the Grimoire and you recover ${r.healed} HP. Your hand stays.`);
-  renderMat();
-});
-$("btnLong").addEventListener("click", () => {
-  R.longRest(P());
-  event("Took a Long Rest (20 HP, full Grimoire, new hand of 3).");
-  sys("Long Rest: back to 20 HP, everything returns to the Grimoire, and you draw a new hand of 3.");
-  renderMat();
-});
-$("btnBreath").addEventListener("click", () => {
-  const r = R.forcedBreath(P());
-  event(`Took a Forced Breath (lost 6 HP; ${r.exiled.length} cards exiled by fatigue).`);
-  sys(`Forced Breath: you lose 6 HP, your hand and Graveyard return to the Grimoire, and ${r.exiled.length} random cards are exiled until a Long Rest. You have no cards in hand.`);
-  renderMat();
-});
+/** What the player can ask the GM for. A guide to read, not buttons: the action itself is telling the GM. */
+const ACTS = {
+  exploration: [
+    ["Try something", "Say what you want to do and how. If it could fail, the GM calls a test and tells you its color and difficulty."],
+    ["Cast a card", "Say which card from your hand you use and on what. It costs mana, which takes 15 minutes to come back."],
+    ["Recharge mana", "Wait 15 minutes. The mana you spent is ready again."],
+    ["Short rest", "A brief pause in a safe place. You recover half of your missing HP, and your Graveyard returns to the Grimoire. Your hand stays. The GM can refuse, or let it cost you."],
+    ["Long rest", "A full night somewhere safe. You go back to 20 HP, recover every card and draw a new hand of 3. The GM can refuse, or let it cost you."],
+    ["Forced breath", "Push on with no safe place. You lose 6 HP. Your hand and Graveyard go back into the Grimoire, then a third of it is exiled until a long rest."],
+  ],
+  combat: [
+    ["Attack", "Say who attacks whom. The attacker taps and deals its Power. A target that is not tapped hits back."],
+    ["Cast a card", "Say which card you cast and on what. Sorceries and creatures only on your turn; Instants and Flash at any time."],
+    ["Play a land", "One land from your hand per turn, at no cost. It gives extra mana for this fight."],
+    ["Block", "When an enemy attacks someone else, you or an untapped creature can tap to take the blow instead."],
+    ["Do a stunt", "Flee, talk, shove, use the surroundings. The GM may call a test."],
+    ["Pass", "End your turn. The enemies act, then you untap, get your mana and draw a card."],
+  ],
+};
 $("btnDeck").addEventListener("click", editGrimoire);
 $("btnChar").addEventListener("click", characterView);
-$("btnTap").addEventListener("click", () => { toggleTap(); renderMat(); saveSoon(); });
 $("modeChip").addEventListener("click", () => {
   if (app.state.combat) { endCombatNow(); event("Ended combat by hand."); }
-  else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); banner("⚔ Combat begins (started by hand). Press “Begin turn 1” on your playmat when your turn comes."); event("Started combat by hand."); renderAll(); }
+  else { app.state.combat = true; app.state.turn = 0; R.startCombat(P()); banner("⚔ Combat begins (started by hand). Say what you do, and the GM takes it from there."); event("Started combat by hand."); renderAll(); }
 });
 
 /* ---------- dialogs ---------- */
@@ -1307,7 +1332,7 @@ function inspect(name, where, idx) {
     const permanent = /Creature|Artifact|Enchantment|Planeswalker|Battle/.test(c?.type || "");
     if (c?.land) row.append(act("Play this land", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Played the land [${name}] (Global Landfall triggers for everyone).`); }, "btn primary"));
     else if (attachable(c)) {
-      row.append(act("Cast and attach to me", () => { p.hand.splice(idx, 1); (p.attached ??= []).push(name); event(`Cast [${name}] (${c.cost || "no cost"}) and attached it to my Living Card.`); }, "btn primary"));
+      row.append(act("Cast and attach to me", () => { p.hand.splice(idx, 1); (p.attached ??= []).push(name); event(`Cast [${name}] (${c.cost || "no cost"}) and attached it to my Character Card.`); }, "btn primary"));
       for (const w of wearers()) row.append(act(`Cast and attach to ${w.name}`, () => { event(`Cast [${name}] (${c.cost || "no cost"}).`); equipCreature(name, "hand", w.on, w.name); }));
       row.append(act("Cast onto the battlefield", () => { p.hand.splice(idx, 1); p.battlefield.push(name); event(`Cast [${name}] (${c.cost || "no cost"}) onto the battlefield, not attached.`); }));
     }
@@ -1316,16 +1341,16 @@ function inspect(name, where, idx) {
     row.append(act("Discard", () => { p.hand.splice(idx, 1); p.graveyard.push(name); event(`Discarded [${name}].`); }));
   }
   if (where === "battlefield" && attachable(c)) {
-    row.append(act(c.equipment ? "Equip to me" : "Attach to me", () => { p.battlefield.splice(idx, 1); (p.attached ??= []).push(name); event(`${c.equipment ? "Equipped" : "Attached"} [${name}] to my Living Card.`); }, "btn primary"));
+    row.append(act(c.equipment ? "Equip to me" : "Attach to me", () => { p.battlefield.splice(idx, 1); (p.attached ??= []).push(name); event(`${c.equipment ? "Equipped" : "Attached"} [${name}] to my Character Card.`); }, "btn primary"));
     const on = R.hostOf(p, name);
     for (const w of wearers()) if (w.on !== on && w.on !== R.cardHost(name)) row.append(act(`${c.equipment ? "Equip" : "Attach"} to ${w.name}`, () => equipCreature(name, "battlefield", w.on, w.name)));
     if (on) row.append(act("Unattach (stays on the battlefield)", () => { R.unequip(p, name); event(`Took [${name}] off its creature; it stays on my Battlefield.`); }));
   }
   if (where === "attached") {
     for (const w of wearers()) row.append(act(`Move to ${w.name}`, () => equipCreature(name, "attached", w.on, w.name)));
-    row.append(act("Unattach (stays on the battlefield)", () => { p.attached.splice(idx, 1); p.battlefield.push(name); event(`Unattached [${name}] from my Living Card.`); }));
-    row.append(act("Send to Graveyard", () => { p.attached.splice(idx, 1); p.graveyard.push(name); event(`[${name}] was removed from my Living Card and went to my Graveyard.`); }));
-    row.append(act("Return to hand", () => { p.attached.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] from my Living Card to my hand.`); }));
+    row.append(act("Unattach (stays on the battlefield)", () => { p.attached.splice(idx, 1); p.battlefield.push(name); event(`Unattached [${name}] from my Character Card.`); }));
+    row.append(act("Send to Graveyard", () => { p.attached.splice(idx, 1); p.graveyard.push(name); event(`[${name}] was removed from my Character Card and went to my Graveyard.`); }));
+    row.append(act("Return to hand", () => { p.attached.splice(idx, 1); p.hand.push(name); event(`Returned [${name}] from my Character Card to my hand.`); }));
   }
   if (where === "battlefield") {
     row.append(act("Send to Graveyard", () => { p.battlefield.splice(idx, 1); p.graveyard.push(name); event(`[${name}] left the battlefield for my Graveyard.`); }));
@@ -1418,10 +1443,10 @@ function editGrimoire() {
 function toggleTap() {
   const p = P();
   p.tapped = !p.tapped;
-  event(p.tapped ? "Tapped my Living Card (attacking or acting)." : "Untapped my Living Card.");
+  event(p.tapped ? "Tapped my Character Card (attacking or acting)." : "Untapped my Character Card.");
 }
 
-/** The full character sheet: every number on the Living Card and where it comes from. */
+/** The full character sheet: every number on the Character Card and where it comes from. */
 function characterView() {
   const p = P();
   R.refreshBoost(p, getCard);
@@ -1441,7 +1466,7 @@ function characterView() {
   openSheet(h("div", { class: "big" }, cardEl(p.art || "", { living: p })),
     h("div", { class: "info" },
       h("h3", {}, p.name),
-      h("div", {}, `Level ${p.level} Living Card · `, costPips(p.cost)),
+      h("div", {}, `Level ${p.level} Character Card · `, costPips(p.cost)),
       h("dl", { class: "stats" },
         row("Power", sum("power", R.powerOf(p))),
         row("Toughness", sum("toughness", R.toughnessOf(p))),
@@ -1495,7 +1520,7 @@ function editCharacter() {
     const bonus = { power: Math.trunc(Number(f.bonusPower.value)) || 0, toughness: Math.trunc(Number(f.bonusToughness.value)) || 0 };
     if (bonus.power !== (p.bonus?.power || 0) || bonus.toughness !== (p.bonus?.toughness || 0)) event(`Set my Power/Toughness bonus to ${sign(bonus.power)}/${sign(bonus.toughness)} by hand.`);
     p.bonus = bonus;
-    event(changed ? `Leveled up: now Level ${p.level}, cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.` : `Updated my Living Card: cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.`);
+    event(changed ? `Leveled up: now Level ${p.level}, cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.` : `Updated my Character Card: cost ${p.cost}, ${p.power}/${p.toughness}, ${p.keywords.join(", ")}.`);
     closeSheet(); renderAll(); saveSoon();
   });
   const lab = (t, el) => h("label", { class: "field" }, t, el);
