@@ -74,7 +74,7 @@ Restoring always adds a new campaign; it never replaces one you already have. Yo
 | `js/storage.js` | Campaign storage in the browser, backup files, and reading Google Docs shared by link. |
 | `js/scryfall.js` | Card lookups and images, cached in the browser. |
 | `js/app.js` | Screens, table, playmat and the test tray. |
-| `rules/rulebook.md` | The rulebook for people (v4.3). It has everything needed to play at a physical table, and nothing about this page. |
+| `rules/rulebook.md` | The rulebook for people (v4.4). It has everything needed to play at a physical table, and nothing about this page. |
 | `rules/gm-guide.md` | The guide for the AI GM: how to run those rules on this page, with its tools. |
 
 The GM changes the table and speaks to you only through tools (`narrate`, `set_location`, `place_card`, `update_card`, `call_test`, `set_combat`, `start_player_turn`, `recover`, `adjust_player`, `set_player`, `move_player_card`, `give_card`, `write_memory`, `offer_actions`). It never invents a test result: `call_test` waits until you reveal your cards.

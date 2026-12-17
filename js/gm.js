@@ -39,6 +39,8 @@ export const TOOLS = [
         ally: { type: "boolean", description: "True for tokens and creatures the player controls (made by their cards, summoned, a bound pet or familiar). They show on the player's Battlefield; you still track them with update_card. Allied NPCs who act on their own stay on the story table (false)." },
         power: { type: "integer" },
         toughness: { type: "integer" },
+        max_hp: { type: "integer", description: "Hit Points, for Commander status only (major villains, bosses, core allies). You choose them to fit the character. Common creatures have none." },
+        show_hp: { type: "boolean", description: "True to show the exact HP to the player. Otherwise they only see how hurt it looks." },
       },
       required: ["card_name", "caption"],
     },
@@ -50,11 +52,14 @@ export const TOOLS = [
       type: "object",
       properties: {
         id: { type: "string" },
-        damage: { type: "integer", description: "Damage to add to its Toughness." },
+        damage: { type: "integer", description: "Damage it takes. If it has HP, Toughness takes it first and the page passes the rest to HP." },
         heal: { type: "integer" },
         set_damage: { type: "integer", description: "Set its damage to exactly this." },
         power: { type: "integer", description: "Set its Power (pump, shrink, buffs)." },
         toughness: { type: "integer", description: "Set its Toughness." },
+        hp: { type: "integer", description: "Set its current Hit Points to exactly this." },
+        max_hp: { type: "integer", description: "Hit Points, for Commander status only (major villains, bosses, core allies). You choose them to fit the character. Common creatures have none." },
+        show_hp: { type: "boolean", description: "True to show the exact HP to the player. Otherwise they only see how hurt it looks." },
         tapped: { type: "boolean" },
         caption: { type: "string" },
         ally: { type: "boolean", description: "Move the card to the player's Battlefield, under their control (true), or back to the story table (false)." },
@@ -98,7 +103,7 @@ export const TOOLS = [
   },
   {
     name: "recover",
-    description: "Give the player the effects of a rest you allowed, outside combat. short: half the missing HP, Graveyard back to the Grimoire, mana ready. long: 20 HP, full Grimoire, new hand of 3, mana ready. forced_breath: lose 6 HP, hand and Graveyard back to the Grimoire, a third of it exiled until a long rest. recharge_mana: 15 minutes pass and innate mana is ready again.",
+    description: "Give the player the effects of a rest you allowed, outside combat. short: half the missing HP, Graveyard back to the Grimoire, mana ready. long: full HP, full Grimoire, new hand of 3, mana ready. forced_breath: lose a third of maximum HP, hand and Graveyard back to the Grimoire, a third of it exiled until a long rest. recharge_mana: 15 minutes pass and innate mana is ready again.",
     input_schema: {
       type: "object",
       properties: { kind: { type: "string", enum: ["short", "long", "forced_breath", "recharge_mana"] } },
@@ -135,6 +140,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         hp: { type: "integer" },
+        max_hp: { type: "integer", description: "New maximum HP, when you and the player agree on it, such as at a level up. A raise also adds the new points." },
         toughness_damage: { type: "integer" },
         treasure: { type: "integer" },
         tapped: { type: "boolean" },
@@ -239,10 +245,10 @@ export function tableState(app) {
     ...(s.combat ? { combat_reminder: COMBAT_REMINDER } : {}),
     ...(hint ? { warning: hint } : {}),
     location: s.location ? `${s.location.name} — ${s.location.caption}` : null,
-    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.ally ? { ally: true } : {}), ...worn(t.id, t) })),
+    story_table: s.table.map((t) => ({ id: t.id, card: t.name, caption: t.caption, power: t.power, toughness: t.toughness, damage: t.dmg, tapped: t.tapped, commander: t.commander, ...(t.hp != null ? { hp: t.hp, max_hp: t.maxHp, hp_shown_to_player: !!(t.showHp || t.ally) } : {}), ...(t.ally ? { ally: true } : {}), ...worn(t.id, t) })),
     character: {
       name: p.name, level: p.level, cost: p.cost, power: p.power, toughness: p.toughness, power_with_attachments: R.powerOf(p), toughness_with_attachments: R.toughnessOf(p), conditional_attachment_bonuses: p.boost?.unsure || [], power_toughness_bonus: p.bonus || { power: 0, toughness: 0 }, keywords: p.keywords,
-      hp: p.hp, toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
+      hp: p.hp, max_hp: R.maxHp(p), toughness_damage: p.dmg, knocked_out: p.down, falls_this_combat: p.falls, tapped: p.tapped,
       treasure: p.treasure,
       mana_ready: p.innate.filter((_, i) => !p.spent[i]).join(""),
       banked_mana: p.bank.join(""),
@@ -508,7 +514,7 @@ export class GameMaster {
 const CHARACTER_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["campaign_name", "story_so_far", "name", "level", "mana_cost", "power", "toughness", "keywords", "art_card", "grimoire", "reserve", "hp", "treasure", "critical_success", "critical_failure", "notes"],
+  required: ["campaign_name", "story_so_far", "name", "level", "mana_cost", "power", "toughness", "keywords", "art_card", "grimoire", "reserve", "hp", "max_hp", "treasure", "critical_success", "critical_failure", "notes"],
   properties: {
     campaign_name: { type: "string", description: "Campaign title if the files give one, else empty." },
     story_so_far: { type: "string", description: "Two or three sentences: where the story stands now, in the files' language." },
@@ -521,7 +527,8 @@ const CHARACTER_SCHEMA = {
     art_card: { type: "string", description: "Exact English name of a real Magic card used as the character's picture, if any, else empty." },
     grimoire: { type: "array", items: { type: "string" }, description: "The 20-card deck: exact English card names, one entry per copy. Never include the Character Card (the character itself, or the card used for its art): it lives in the Command Zone, not the deck." },
     reserve: { type: "array", items: { type: "string" } },
-    hp: { type: "integer", description: "Current HP, 20 if unknown." },
+    hp: { type: "integer", description: "Current HP, 0 if not stated." },
+    max_hp: { type: "integer", description: "Maximum HP, 0 if not stated." },
     treasure: { type: "integer" },
     critical_success: { type: "string", description: "Card name, Sol Ring if not stated." },
     critical_failure: { type: "string", description: "Card name, Wastes if not stated." },

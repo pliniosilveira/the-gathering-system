@@ -70,6 +70,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .pip-W { background: var(--mW); } .pip-U { background: var(--mU); } .pip-B { background: var(--mB); color: #f1ead9; } .pip-R { background: var(--mR); } .pip-G { background: var(--mG); }
 .badge { position: absolute; left: 4%; top: 4%; z-index: 2; background: var(--ember); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 15px; font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .badge.star { left: auto; right: 4%; background: var(--brass); color: #17120d; }
+.badge.hp { top: auto; bottom: 4%; }
 .badge.ptb { top: auto; bottom: 4%; left: auto; right: 4%; background: #17120d; color: var(--chalk); }
 .cardwrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .cardwrap .cap { font-size: 15px; color: var(--dust); max-width: calc(var(--cw) + 48px); text-align: center; line-height: 1.25; }
@@ -165,7 +166,7 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .track .line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .track .num { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 19px; min-width: 3.6ch; text-align: center; }
 .step { width: 28px; height: 28px; border-radius: 5px; border: 1px solid var(--stitch); background: rgba(0, 0, 0, .25); line-height: 1; padding: 0; }
-.pool { display: flex; gap: 4px; flex-wrap: wrap; }
+.pool { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .pool button { border: 0; background: none; padding: 0; font-size: 21px; }
 .pool button.spent .pip { opacity: .25; }
 .count { font-variant-numeric: tabular-nums; color: var(--chalk); font-weight: 700; }
@@ -261,6 +262,13 @@ button.card:hover { box-shadow: 0 0 0 2px var(--brass), 0 6px 14px rgba(0, 0, 0,
 .card.living .c-pt.boosted { color: #9be395; font-weight: 700; box-shadow: 0 0 0 2px #4caf50 inset; }
 .btn.small { padding: 4px 9px; font-size: 16px; }
 .move { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: 6px; }
+/* mana colors around the "+" button */
+.ring { position: fixed; z-index: 40; width: 0; height: 0; }
+.ring::before { content: ""; position: absolute; left: -78px; top: -78px; width: 156px; height: 156px; border-radius: 50%; background: rgba(23, 18, 13, .93); border: 1px solid var(--brass); box-shadow: 0 8px 22px rgba(0, 0, 0, .55); }
+.ring button { position: absolute; transform: translate(-50%, -50%); width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 34px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
+.ring button:hover .pip, .ring button:focus-visible .pip { box-shadow: 0 0 0 3px var(--brass); }
+.ring .shut { left: 0; top: 0; width: 32px; height: 32px; font-size: 24px; color: var(--chalk); }
+.maxhp { display: inline-flex; align-items: center; gap: 6px; }
 .pool .addmana { width: 1.3em; height: 1.3em; border-radius: 50%; border: 1px dashed var(--stitch); color: var(--chalk); font-size: 17px; line-height: 1; }
 .droppable.drop-over { outline: 2px dashed var(--brass); outline-offset: 2px; background: rgba(205, 165, 82, .08); }
 body.is-dragging .droppable { outline: 1px dashed rgba(205, 165, 82, .35); outline-offset: 2px; }

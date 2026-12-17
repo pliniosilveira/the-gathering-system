@@ -21,7 +21,7 @@ const getCard = (n) => (C[n] ? { name: n, ...C[n] } : null);
 const fixedRng = () => 0; // shuffle with rng 0 is deterministic
 
 function player(grimoire) {
-  const p = R.newPlayer({ name: "Varra", level: 2, cost: "{R}{G}", power: 3, toughness: 2 }, grimoire, [], R.CLASSIC_CRITS);
+  const p = R.newPlayer({ name: "Varra", level: 2, cost: "{R}{G}", power: 3, toughness: 2, maxHp: 20 }, grimoire, [], R.CLASSIC_CRITS);
   return p;
 }
 
@@ -331,4 +331,46 @@ test("a short rest readies spent mana, since it lasts longer than the 15 minutes
   p.spent = p.innate.map(() => true);
   R.shortRest(p);
   assert.deepEqual(p.spent, p.innate.map(() => false));
+});
+
+test("maximum HP is chosen per character; older saves keep 20", () => {
+  const p = R.newPlayer({ name: "V", level: 2, cost: "{R}{G}", power: 3, toughness: 2, maxHp: 10 }, ["Mountain"], [], R.CLASSIC_CRITS);
+  assert.deepEqual([p.hp, R.maxHp(p)], [10, 10]);
+  assert.equal(R.forcedBreath(p).hpLost, 3);
+  assert.equal(R.shortRest(p).healed, 1);
+  R.heal(p, 50);
+  assert.equal(p.hp, 10);
+  const old = { hp: 19 };
+  assert.equal(R.maxHp(old), 20);
+  R.setMaxHp(old, 10);
+  assert.deepEqual(old, { hp: 10, maxHp: 10 });
+  old.hp = 6;
+  R.setMaxHp(old, 12); // a raise adds the new points
+  assert.deepEqual(old, { hp: 8, maxHp: 12 });
+  const ch = { name: "V", level: 1, cost: "{R}", power: 1, toughness: 1 };
+  assert.deepEqual(R.validateCharacter({ ...ch, maxHp: "35" }), []);
+  for (const bad of ["", "0", "2.5"]) assert.equal(R.validateCharacter({ ...ch, maxHp: bad }).length, 1, `"${bad}"`);
+});
+
+test("a villain takes damage like the player: Toughness first, then HP; common creatures have no HP", () => {
+  const boss = { commander: true, toughness: 3, dmg: 0, hp: 10, maxHp: 10 };
+  R.damageCard(boss, 2);
+  assert.deepEqual([boss.dmg, boss.hp, R.cardFate(boss)], [2, 10, null]);
+  R.damageCard(boss, 4);
+  assert.deepEqual([boss.dmg, boss.hp, R.cardFate(boss), R.hpInWords(boss)], [3, 7, "knocked out", "bleeding"]);
+  const guard = { toughness: 2, dmg: 0 };
+  R.damageCard(guard, 3);
+  assert.deepEqual([guard.dmg, guard.hp, R.cardFate(guard)], [3, undefined, "defeated"]);
+  const hurt = { toughness: 4, dmg: 2, tapped: true };
+  R.restTable([boss, guard, hurt]); // the fight ends
+  assert.deepEqual([boss.dmg, boss.hp, guard.dmg, hurt.dmg, hurt.tapped], [0, 7, 3, 0, false]);
+  R.damageCard(boss, 10);
+  assert.deepEqual([boss.hp, R.cardFate(boss)], [0, "dead"]);
+});
+
+test("extra mana added for the opening blow is kept when the fight starts", () => {
+  const p = player(["Mountain"]);
+  p.bank = ["U"];
+  R.startCombat(p);
+  assert.deepEqual(p.bank, ["U"]);
 });

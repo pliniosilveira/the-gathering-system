@@ -222,6 +222,7 @@ function viewNew(pre = SAMPLE, imported = null) {
     cost: inp(pre.cost),
     power: inp(pre.power, { type: "number", min: 0 }),
     toughness: inp(pre.toughness, { type: "number", min: 1 }),
+    maxHp: inp(pre.maxHp || R.SUGGESTED_HP, { type: "number", min: 1 }),
     keywords: inp(pre.keywords, { placeholder: "Haste" }),
     art: inp(pre.art, { placeholder: "A real card whose art shows your character" }),
     grimoire: h("textarea", { rows: 14, spellcheck: "false" }, pre.grimoire || ""),
@@ -276,7 +277,7 @@ function viewNew(pre = SAMPLE, imported = null) {
     levelHint,
     h("div", { class: "fields" },
       field("Character name", f.name), field("Level", f.level), field("Mana cost", f.cost, "Like {R}{G} or {1}{B}"),
-      field("Power", f.power), field("Toughness", f.toughness), field("Keywords", f.keywords, "Comma separated"),
+      field("Power", f.power), field("Toughness", f.toughness), field("Maximum Hit Points", f.maxHp, "Your choice. Around 10 is risky, 20 is sturdy"), field("Keywords", f.keywords, "Comma separated"),
       field("Art card (optional)", f.art, "Any real card; only its picture is used", true)),
     h("h2", {}, "Your Grimoire and Reserve"),
     h("p", { class: "hint" }, "One card per line, exact English names. “2 Mountain” works for basic lands. The sample is a Level 2 Red-Green deck you can keep."),
@@ -364,7 +365,7 @@ function viewImport() {
       viewNew({
         campaign: x.campaign_name, premise: x.story_so_far, name: x.name, level: x.level, cost: x.mana_cost, power: x.power, toughness: x.toughness,
         keywords: x.keywords.join(", "), art: x.art_card, grimoire: x.grimoire.join("\n"), reserve: x.reserve.join("\n"),
-        critS: x.critical_success, critF: x.critical_failure, hp: x.hp, treasure: x.treasure, notes: x.notes,
+        critS: x.critical_success, critF: x.critical_failure, hp: x.hp, maxHp: x.max_hp || Math.max(R.SUGGESTED_HP, x.hp || 0), treasure: x.treasure, notes: x.notes,
       }, picked);
     } catch (e) {
       read.disabled = false; read.textContent = "Read my files with Claude";
@@ -384,7 +385,7 @@ function viewImport() {
 
 async function checkNew(f) {
   const ch = {
-    name: f.name.value, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value,
+    name: f.name.value, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value, maxHp: f.maxHp.value,
     keywords: f.keywords.value.split(",").map((s) => s.trim()).filter(Boolean), art: f.art.value.trim(),
   };
   const errors = R.validateCharacter(ch);
@@ -410,7 +411,7 @@ function characterSheet(state) {
   const all = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...(p.attached || []), ...p.exile, ...p.fatigueExile];
   return `# ${p.name}
 
-Level ${p.level} Character Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Keywords: ${p.keywords.join(", ") || "none"}.
+Level ${p.level} Character Card. Mana cost ${p.cost}. ${p.power}/${p.toughness}. Maximum Hit Points ${R.maxHp(p)}. Keywords: ${p.keywords.join(", ") || "none"}.
 
 Critical Success: ${p.crit.success}. Critical Failure: ${p.crit.failure}.
 
@@ -428,7 +429,7 @@ async function createCampaign(f, checked, imported, pre) {
   const player = R.newPlayer(checked.ch, checked.grimoire, checked.reserve, checked.crit);
   R.startingHand(player);
   if (imported) {
-    player.hp = Math.min(R.MAX_HP, Math.max(1, Number(pre.hp) || R.MAX_HP));
+    player.hp = Math.min(player.maxHp, Math.max(1, Number(pre.hp) || player.maxHp));
     player.treasure = Math.max(0, Number(pre.treasure) || 0);
   }
   const state = {
@@ -631,12 +632,13 @@ const handlers = {
       const placed = Array.from({ length: count }, (_, k) => ({
         id: `t${app.state.nextId++}`, name: c?.name || i.card_name, caption: count > 1 ? `${i.caption} (${k + 1})` : i.caption, commander: !!i.commander,
         power: i.power ?? (Number.isFinite(pp) ? pp : null), toughness: i.toughness ?? (Number.isFinite(tt) ? tt : null), dmg: 0, tapped: false,
+        ...(i.max_hp > 0 ? { hp: i.max_hp, maxHp: i.max_hp, showHp: !!i.show_hp } : {}),
         ...(i.ally ? { ally: true } : {}),
       }));
       app.state.table.push(...placed);
       renderAll();
       const t = placed[0];
-      return { ...(count > 1 ? { ids: placed.map((x) => x.id) } : { id: t.id }), card: t.name, power: t.power, toughness: t.toughness, art: !!c?.image, link_in_narration: `[${t.name}|words of the story]` };
+      return { ...(count > 1 ? { ids: placed.map((x) => x.id) } : { id: t.id }), card: t.name, power: t.power, toughness: t.toughness, art: !!c?.image, ...(t.hp != null ? { hp: t.hp } : t.commander ? { note: "Commander status but no Hit Points yet. Choose them with update_card max_hp." } : {}), link_in_narration: `[${t.name}|words of the story]` };
     },
     update_card(i) {
       const s = app.state;
@@ -644,7 +646,10 @@ const handlers = {
       if (idx < 0) throw new Error(`No card with id ${i.id}. On the table: ${s.table.map((t) => `${t.id} ${t.name}`).join(", ") || "nothing"}.`);
       const t = s.table[idx];
       if (i.remove) { s.table.splice(idx, 1); renderAll(); return { removed: t.id }; }
-      if (i.damage) t.dmg += i.damage;
+      if (i.max_hp > 0) { t.hp = t.hp == null ? i.max_hp : Math.min(t.hp, i.max_hp); t.maxHp = i.max_hp; }
+      if (Number.isInteger(i.hp)) { t.hp = Math.max(0, i.hp); t.maxHp = Math.max(t.maxHp || 0, t.hp, 1); }
+      if (typeof i.show_hp === "boolean") t.showHp = i.show_hp;
+      if (i.damage) R.damageCard(t, i.damage);
       if (i.heal) t.dmg = Math.max(0, t.dmg - i.heal);
       if (Number.isInteger(i.set_damage)) t.dmg = Math.max(0, i.set_damage);
       if (Number.isInteger(i.power)) t.power = i.power;
@@ -653,9 +658,9 @@ const handlers = {
       if (i.caption) t.caption = i.caption;
       if (typeof i.ally === "boolean") t.ally = i.ally;
       renderAll();
-      const out = t.toughness != null && t.dmg >= R.cardToughness(t);
+      const fate = R.cardFate(t);
       const hint = i.damage ? R.combatHint(s) : null;
-      return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, ...(t.boost ? { power_with_equipment: R.cardPower(t), toughness_with_equipment: R.cardToughness(t) } : {}), tapped: t.tapped, toughness_exhausted: out, meaning: out ? (t.commander ? "knocked out" : "defeated") : "still standing", ...(hint ? { warning: hint } : {}) };
+      return { id: t.id, damage: t.dmg, power: t.power, toughness: t.toughness, ...(t.boost ? { power_with_equipment: R.cardPower(t), toughness_with_equipment: R.cardToughness(t) } : {}), tapped: t.tapped, ...(t.hp != null ? { hp: t.hp, max_hp: t.maxHp } : {}), toughness_exhausted: !!fate, meaning: fate || "still standing", ...(hint ? { warning: hint } : {}) };
     },
     call_test(i, id) {
       // The open test is part of the saved campaign: its revealed cards have left the Grimoire, so a reload must bring it back.
@@ -707,10 +712,11 @@ const handlers = {
         sys(`Short Rest: your Graveyard returns to the Grimoire, your mana is ready and you recover ${out.healed} HP. Your hand stays. You may swap cards with your Reserve.`);
       } else if (kind === "long") {
         R.longRest(p);
-        sys("Long Rest: back to 20 HP, everything returns to the Grimoire, your mana is ready and you draw a new hand of 3. You may swap cards with your Reserve.");
+        sys(`Long Rest: back to ${p.hp} HP, everything returns to the Grimoire, your mana is ready and you draw a new hand of 3. You may swap cards with your Reserve.`);
       } else if (kind === "forced_breath") {
-        out.exiled = R.forcedBreath(p).exiled.length;
-        sys(`Forced Breath: you lose 6 HP, your hand and Graveyard return to the Grimoire, and ${out.exiled} random cards are exiled until a Long Rest. You have no cards in hand.`);
+        const r = R.forcedBreath(p);
+        out.exiled = r.exiled.length; out.hp_lost = r.hpLost;
+        sys(`Forced Breath: you lose ${r.hpLost} HP, your hand and Graveyard return to the Grimoire, and ${out.exiled} random cards are exiled until a Long Rest. You have no cards in hand.`);
       } else {
         p.spent = p.innate.map(() => false);
         sys("About 15 minutes pass: your innate mana is ready again.");
@@ -748,6 +754,7 @@ const handlers = {
     },
     set_player(i) {
       const p = P(), bits = [];
+      if (i.max_hp > 0) { R.setMaxHp(p, i.max_hp); bits.push(`maximum HP ${p.maxHp}`); }
       if (Number.isInteger(i.hp)) { p.hp = Math.max(0, i.hp); bits.push(`HP ${p.hp}`); }
       if (Number.isInteger(i.toughness_damage)) { p.dmg = Math.max(0, i.toughness_damage); bits.push(`Toughness damage ${p.dmg}`); }
       if (Number.isInteger(i.treasure)) { p.treasure = Math.max(0, i.treasure); bits.push(`Treasure ${p.treasure}`); }
@@ -762,7 +769,7 @@ const handlers = {
       if (bits.length) sys(`The GM set ${bits.join(", ")}${i.reason ? ` (${i.reason})` : ""}.`);
       renderMat();
       R.refreshBoost(p, getCard);
-      return { hp: p.hp, toughness_damage: p.dmg, treasure: p.treasure, tapped: p.tapped, extra_mana: p.bank.join(""), power: R.powerOf(p), toughness: R.toughnessOf(p) };
+      return { hp: p.hp, max_hp: R.maxHp(p), toughness_damage: p.dmg, treasure: p.treasure, tapped: p.tapped, extra_mana: p.bank.join(""), power: R.powerOf(p), toughness: R.toughnessOf(p) };
     },
     async give_card({ card_name, reason }) {
       const c = await resolveCard(card_name);
@@ -806,7 +813,7 @@ function endCombatNow() {
   const s = app.state, p = P();
   s.combat = false; s.turn = 0;
   const r = R.endCombat(p, getCard);
-  for (const t of s.table) t.tapped = false;
+  R.restTable(s.table);
   banner(`Combat ends. Toughness damage is cleared, banked mana is lost, and everything but Equipment leaves the battlefield.${r.returned.length ? ` Back to the Grimoire from your hand: ${r.returned.join(", ")}.` : ""}`);
   renderAll();
   return { cards_returned_from_hand: r.returned };
@@ -948,9 +955,11 @@ function tableCard(t) {
   if (t.dmg > 0) el.append(h("span", { class: "badge" }, `${t.dmg} dmg`));
   if (t.commander) el.append(h("span", { class: "badge star", title: "Commander status" }, "★"));
   if (t.power != null) el.append(h("span", { class: "badge ptb" }, `${R.cardPower(t)}/${R.cardToughness(t)}`));
-  const out = t.toughness != null && t.dmg >= R.cardToughness(t);
-  if (out) el.classList.add("down");
-  return wrap(t.ally ? wearer(el, t.id, t.name) : el, t.caption + (out ? (t.commander ? " · knocked out" : " · defeated") : ""));
+  const fate = R.cardFate(t);
+  const open = t.hp != null && (t.showHp || t.ally); // the GM may keep a villain's number secret and show only how they look
+  if (open) el.append(h("span", { class: "badge hp" }, `${t.hp}/${t.maxHp} HP`));
+  if (fate) el.classList.add("down");
+  return wrap(t.ally ? wearer(el, t.id, t.name) : el, [t.caption, fate, t.hp != null && !open && t.hp > 0 && t.hp < t.maxHp ? R.hpInWords(t) : null].filter(Boolean).join(" · "));
 }
 
 /* ---------- destiny test tray ---------- */
@@ -1203,13 +1212,12 @@ function renderMat() {
   const pool = h("div", { class: "pool" },
     p.innate.map((m, i) => h("button", { type: "button", class: p.spent[i] ? "spent" : "", title: "Innate mana: click to spend or restore", onclick: () => { p.spent[i] = !p.spent[i]; renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))),
     p.bank.map((m, i) => h("button", { type: "button", title: "Extra or banked mana: click to spend", onclick: () => { p.bank.splice(i, 1); renderMat(); saveSoon(); } }, h("span", { class: `pip pip-${m}` }, m))),
-    h("button", { type: "button", class: "addmana", title: "Add mana (a land, a Treasure, a card effect)", "aria-label": "Add mana", onclick: addMana }, "+"));
+    h("button", { type: "button", class: "addmana", title: "Add mana (a land, a Treasure, a card effect)", "aria-label": "Add mana", onclick: manaRing }, "+"));
   const track = h("div", { class: "track" },
-    stepper("Hit Points", `${p.hp}/20`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { p.hp++; renderMat(); saveSoon(); }),
+    stepper("Hit Points", `${p.hp}/${R.maxHp(p)}`, () => { p.hp = Math.max(0, p.hp - 1); renderMat(); saveSoon(); }, () => { p.hp++; renderMat(); saveSoon(); }),
     stepper("Toughness damage", `${p.dmg}/${R.toughnessOf(p)}`, () => { p.dmg = Math.max(0, p.dmg - 1); renderMat(); saveSoon(); }, () => { const r = R.applyDamage(p, 1, getCard); if (r.equipmentFell?.length) sys(`Knocked out: ${r.equipmentFell.join(", ")} fell off. Equip it again outside combat.`); renderMat(); saveSoon(); }),
     stepper("Treasure", p.treasure, () => { p.treasure = Math.max(0, p.treasure - 1); renderMat(); saveSoon(); }, () => { p.treasure++; renderMat(); saveSoon(); }),
-    h("div", { class: "line" }, h("span", {}, "Mana"), pool),
-    h("button", { class: `btn small tap${p.tapped ? " on" : ""}`, type: "button", title: "Tap your Character Card when it attacks or acts", onclick: () => { toggleTap(); renderMat(); saveSoon(); } }, p.tapped ? "Untap" : "Tap"),
+    h("div", { class: "line" }, h("span", {}, "Mana"), pool, h("button", { class: `btn small tap${p.tapped ? " on" : ""}`, type: "button", title: "Tap your Character Card when it attacks or acts", onclick: () => { toggleTap(); renderMat(); saveSoon(); } }, p.tapped ? "Untap" : "Tap")),
     p.down ? h("button", { class: "btn danger", type: "button", onclick: () => { const cost = R.recastCost(p); R.standUp(p); event(`Recast my Character Card for ${cost} and stood up.`); renderMat(); } }, `Knocked out · recast for ${R.recastCost(p)}`) : null);
   const stack = fan(p.attached.map((n, i) => {
     const el = draggable(cardEl(n, { onclick: () => inspect(n, "attached", i) }), { kind: "player", zone: "attached", name: n });
@@ -1274,8 +1282,8 @@ const ACTS = {
     ["Cast a card", "Say which card from your hand you use and on what. It costs mana, which takes 15 minutes to come back."],
     ["Recharge mana", "Wait 15 minutes. The mana you spent is ready again."],
     ["Short rest", "A brief pause in a safe place. You recover half of your missing HP, and your Graveyard returns to the Grimoire. Your hand stays. The GM can refuse, or let it cost you."],
-    ["Long rest", "A full night somewhere safe. You go back to 20 HP, recover every card and draw a new hand of 3. The GM can refuse, or let it cost you."],
-    ["Forced breath", "Push on with no safe place. You lose 6 HP. Your hand and Graveyard go back into the Grimoire, then a third of it is exiled until a long rest."],
+    ["Long rest", "A full night somewhere safe. You go back to full HP, recover every card and draw a new hand of 3. The GM can refuse, or let it cost you."],
+    ["Forced breath", "Push on with no safe place. You lose a third of your maximum HP. Your hand and Graveyard go back into the Grimoire, then a third of it is exiled until a long rest."],
   ],
   combat: [
     ["Attack", "Say who attacks whom. The attacker taps and deals its Power. A target that is not tapped hits back."],
@@ -1373,32 +1381,49 @@ function moveRow(name, from) {
 function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 
 /** Adds one mana of a chosen color to the extra (banked) pool. */
-function addMana() {
-  const pick = (m) => act(m === "C" ? "Colorless" : R.COLOR_NAMES[m], () => { P().bank.push(m); event(`Added {${m}} to my mana by hand.`); }, "btn small");
-  openSheet(h("div", { class: "info" }, h("h3", {}, "Add mana"), h("div", { class: "note" }, "From a land, a Treasure or a card effect. Click a pip on your mat to spend it."),
-    h("div", { class: "btnrow" }, ["W", "U", "B", "R", "G", "C"].map(pick)), h("div", { class: "btnrow" }, act("Close", () => {}))));
+/** A ring of mana colors around the "+" button: pick one to add it to the pool. */
+function manaRing(e) {
+  document.querySelector(".ring")?.remove();
+  const from = e.currentTarget, box = from.getBoundingClientRect();
+  const R0 = 78; // half the ring's size, so it always fits in the window
+  const at = (v, max) => Math.min(Math.max(v, R0 + 6), max - R0 - 6);
+  const close = () => { ring.remove(); removeEventListener("pointerdown", outside, true); removeEventListener("keydown", keys, true); removeEventListener("resize", close); };
+  const outside = (ev) => { if (!ring.contains(ev.target)) close(); };
+  const keys = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); from.focus(); } };
+  const add = (m) => { close(); P().bank.push(m); event(`Added {${m}} to my mana by hand.`); renderMat(); saveSoon(); document.querySelector(".addmana")?.focus(); };
+  const ring = h("div", { class: "ring", role: "group", "aria-label": "Add mana: pick a color", style: { left: `${at(box.x + box.width / 2, innerWidth)}px`, top: `${at(box.y + box.height / 2, innerHeight)}px` } },
+    ["W", "U", "B", "R", "G", "C"].map((m, i) => {
+      const a = (i * 60 - 90) * Math.PI / 180, name = m === "C" ? "Colorless" : R.COLOR_NAMES[m];
+      return h("button", { type: "button", title: name, "aria-label": `Add ${name} mana`, style: { left: `${Math.cos(a) * 50}px`, top: `${Math.sin(a) * 50}px` }, onclick: () => add(m) }, h("span", { class: `pip pip-${m}` }, m));
+    }),
+    h("button", { type: "button", class: "shut", "aria-label": "Close without adding", onclick: () => { close(); from.focus(); } }, "×"));
+  document.body.append(ring);
+  ring.querySelector("button").focus();
+  addEventListener("pointerdown", outside, true); addEventListener("keydown", keys, true); addEventListener("resize", close);
 }
 
 function inspectTable(id, before = null) {
   const t = app.state.table.find((x) => x.id === id);
   if (!t) return;
+  const open = t.hp != null && (t.showHp || t.ally);
   // Number changes are reported once, when the card view closes, against the values it opened with.
-  before ??= `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage`;
+  before ??= `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage${open ? `, ${t.hp} HP` : ""}`;
   const change = (fn) => { fn(); renderAll(); saveSoon(); inspectTable(id, before); onSheetClose = report; };
   const report = () => {
-    const after = `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage`;
+    const after = `${t.power ?? "–"}/${t.toughness ?? "–"}, ${t.dmg} damage${open ? `, ${t.hp} HP` : ""}`;
     if (after !== before) event(`Changed ${t.name} (${t.id}) by hand: now ${after} (was ${before}).`);
   };
   const nums = h("div", { class: "track" },
     stepper("Power", t.power ?? "–", () => change(() => { t.power = (t.power ?? 0) - 1; }), () => change(() => { t.power = (t.power ?? 0) + 1; })),
     stepper("Toughness", t.toughness ?? "–", () => change(() => { t.toughness = Math.max(0, (t.toughness ?? 0) - 1); }), () => change(() => { t.toughness = (t.toughness ?? 0) + 1; })),
-    stepper("Damage", t.dmg, () => change(() => { t.dmg = Math.max(0, t.dmg - 1); }), () => change(() => { t.dmg++; })));
+    stepper("Damage", t.dmg, () => change(() => { t.dmg = Math.max(0, t.dmg - 1); }), () => change(() => { t.dmg++; })),
+    open ? stepper("Hit Points", `${t.hp}/${t.maxHp}`, () => change(() => { t.hp = Math.max(0, t.hp - 1); }), () => change(() => { t.hp++; })) : null);
   const row = h("div", { class: "btnrow" },
     act(t.tapped ? "Untap" : "Tap", () => { t.tapped = !t.tapped; event(`${t.tapped ? "Tapped" : "Untapped"} ${t.name} (${t.id}) by hand.`); }),
     act("Remove from play", () => { app.state.table.splice(app.state.table.indexOf(t), 1); event(`Removed ${t.name} (${t.id}) from the table by hand.`); }),
     act(t.ally ? "Move to the story table" : "Move to my Battlefield", () => { t.ally = !t.ally; event(t.ally ? `${t.name} (${t.id}) is under my control: moved it to my Battlefield.` : `${t.name} (${t.id}) is not under my control: moved it back to the story table.`); }),
     act("Close", () => {}));
-  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.boost ? ` · ${R.cardPower(t)}/${R.cardToughness(t)} with ${R.wornBy(P(), t.id).join(", ")}` : ""}${t.commander ? " · Commander status" : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
+  openSheet(h("div", { class: "big" }, cardEl(t.name)), h("div", { class: "info" }, cardInfo(t.name), h("div", { class: "note" }, `${t.caption}${t.power != null ? ` · ${t.power}/${t.toughness}, ${t.dmg} damage` : ""}${t.boost ? ` · ${R.cardPower(t)}/${R.cardToughness(t)} with ${R.wornBy(P(), t.id).join(", ")}` : ""}${t.commander ? " · Commander status" : ""}${t.hp != null && !open ? ` · ${R.hpInWords(t)} (the GM keeps the exact HP secret)` : ""}`), h("div", { class: "note" }, "The GM runs these cards, but you can change anything. The GM is told."), nums, row));
 }
 
 /** Shows every card in a pile. With shuffle, the cards are listed by name (not deck order) and the pile is shuffled on close. */
@@ -1447,8 +1472,17 @@ function toggleTap() {
 }
 
 /** The full character sheet: every number on the Character Card and where it comes from. */
-function characterView() {
+function characterView(_, startMax = null) {
   const p = P();
+  // The maximum can be changed right here; the GM is told once, when the sheet closes.
+  const before = startMax ?? R.maxHp(p);
+  const report = () => { if (R.maxHp(p) !== before) event(`Set my maximum HP to ${R.maxHp(p)} (was ${before}); I now have ${p.hp}.`); };
+  const setMax = (n, label) => {
+    R.setMaxHp(p, Math.max(1, n)); renderMat(); saveSoon();
+    characterView(null, before);
+    sheet.querySelector(`[aria-label="${label}"]`)?.focus();
+  };
+  const maxStep = (label, sym, d) => h("button", { class: "step", type: "button", "aria-label": label, onclick: () => setMax(R.maxHp(p) + d, label) }, sym);
   R.refreshBoost(p, getCard);
   const info = R.levelInfo(p.level);
   const deck = [...p.grimoire, ...p.hand, ...p.graveyard, ...p.battlefield, ...p.attached, ...p.exile, ...p.fatigueExile];
@@ -1471,7 +1505,7 @@ function characterView() {
         row("Power", sum("power", R.powerOf(p))),
         row("Toughness", sum("toughness", R.toughnessOf(p))),
         row("Toughness damage", `${p.dmg} of ${R.toughnessOf(p)}`),
-        row("Hit Points", `${p.hp} of ${R.MAX_HP}`),
+        row("Hit Points", h("span", { class: "maxhp" }, `${p.hp} of`, maxStep("Maximum Hit Points down", "−", -1), h("b", {}, R.maxHp(p)), maxStep("Maximum Hit Points up", "+", 1))),
         row("Status", status),
         row("Keywords", p.keywords.join(", ") || "none"),
         row("Innate mana", pips(p.innate, p.spent)),
@@ -1479,7 +1513,7 @@ function characterView() {
         row("Treasure", p.treasure)),
       section("Attached to you",
         ...(gear.length ? gear.map(({ n, c, b }, i) => h("div", { class: "gear" },
-          h("button", { class: "btn small", type: "button", onclick: () => inspect(n, "attached", i) }, n),
+          h("button", { class: "btn small", type: "button", onclick: () => { report(); inspect(n, "attached", i); } }, n),
           h("div", { class: "oracle" }, c?.text || "No rules text."),
           b.unsure.length ? h("div", { class: "note" }, "Part of this bonus depends on the situation, so it is not in the numbers above. Add it with Edit character.") : null))
           : [h("div", { class: "note" }, "Nothing yet. Drag an Equipment or Aura onto your card.")])),
@@ -1490,8 +1524,9 @@ function characterView() {
         row("Critical Failure", p.crit.failure))),
       h("div", { class: "btnrow" },
         act(p.tapped ? "Untap" : "Tap", toggleTap, "btn primary"),
-        h("button", { class: "btn", type: "button", onclick: editCharacter }, "Edit character"),
+        h("button", { class: "btn", type: "button", onclick: () => { report(); editCharacter(); } }, "Edit character"),
         act("Close", () => {}))));
+  onSheetClose = report;
 }
 
 function editCharacter() {
@@ -1501,6 +1536,7 @@ function editCharacter() {
     cost: h("input", { value: p.cost }),
     power: h("input", { type: "number", value: p.power }),
     toughness: h("input", { type: "number", value: p.toughness }),
+    maxHp: h("input", { type: "number", min: 1, value: R.maxHp(p) }),
     keywords: h("input", { value: p.keywords.join(", ") }),
     art: h("input", { value: p.art }),
     bonusPower: h("input", { type: "number", value: p.bonus?.power || 0 }),
@@ -1509,13 +1545,14 @@ function editCharacter() {
   const err = h("div");
   const save = h("button", { class: "btn primary", type: "button" }, "Save");
   save.addEventListener("click", async () => {
-    const ch = { name: p.name, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value, keywords: f.keywords.value.split(",").map((s) => s.trim()).filter(Boolean) };
+    const ch = { name: p.name, level: Number(f.level.value), cost: f.cost.value.trim(), power: f.power.value, toughness: f.toughness.value, maxHp: f.maxHp.value, keywords: f.keywords.value.split(",").map((s) => s.trim()).filter(Boolean) };
     const errors = R.validateCharacter(ch);
     let art = f.art.value.trim();
     if (art) { const c = await resolveCard(art); if (!c) errors.push(`No card named "${art}".`); else art = c.name; }
     if (errors.length) { err.replaceChildren(h("ul", {}, errors.map((e) => h("li", {}, e)))); return; }
     const cost = R.parseCost(ch.cost);
     const changed = ch.level !== p.level;
+    if (Number(ch.maxHp) !== R.maxHp(p)) { R.setMaxHp(p, Number(ch.maxHp)); event(`Set my maximum HP to ${p.maxHp}; I now have ${p.hp}.`); }
     Object.assign(p, { level: ch.level, cost: ch.cost, colors: cost.colors, innate: cost.innate, spent: cost.innate.map(() => false), power: Number(ch.power), toughness: Number(ch.toughness), keywords: ch.keywords, art });
     const bonus = { power: Math.trunc(Number(f.bonusPower.value)) || 0, toughness: Math.trunc(Number(f.bonusToughness.value)) || 0 };
     if (bonus.power !== (p.bonus?.power || 0) || bonus.toughness !== (p.bonus?.toughness || 0)) event(`Set my Power/Toughness bonus to ${sign(bonus.power)}/${sign(bonus.toughness)} by hand.`);
@@ -1526,7 +1563,7 @@ function editCharacter() {
   const lab = (t, el) => h("label", { class: "field" }, t, el);
   openSheet(h("div", { class: "info" }, h("h3", {}, p.name),
     h("div", { class: "note" }, "Change these when the GM gives you a level, or to fix a mistake."),
-    lab("Level", f.level), lab("Mana cost", f.cost), lab("Power", f.power), lab("Toughness", f.toughness), lab("Keywords (comma separated)", f.keywords), lab("Art card", f.art),
+    lab("Level", f.level), lab("Mana cost", f.cost), lab("Power", f.power), lab("Toughness", f.toughness), lab("Maximum Hit Points", f.maxHp), lab("Keywords (comma separated)", f.keywords), lab("Art card", f.art),
     h("div", { class: "note" }, `Base Power/Toughness, without attachments. Now shown: ${R.powerOf(p)}/${R.toughnessOf(p)}${p.boost?.unsure?.length ? `. Not counted automatically: ${p.boost.unsure.join(", ")}; use the bonus below` : ""}.`),
     lab("Power bonus (pump, curse, anything else)", f.bonusPower), lab("Toughness bonus", f.bonusToughness),
     err, h("div", { class: "btnrow" }, save, act("Cancel", () => {}))));

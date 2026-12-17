@@ -10,7 +10,7 @@ const SCRIPT = [
     text: "Market day at [Gateway Plaza]. Stalls crowd the old arch and a [Tin Street Dodger] has the Guild Globe under one arm. Above, [Krenko, Tin Street Kingpin] watches.",
     tools: [
       use("set_location", { card_name: "Gateway Plaza", caption: "Market day. Crowded, loud." }),
-      use("place_card", { card_name: "Krenko, Tin Street Kingpin", caption: "The boss on the balcony", commander: true }),
+      use("place_card", { card_name: "Krenko, Tin Street Kingpin", caption: "The boss on the balcony", commander: true, max_hp: 12 }),
       use("place_card", { card_name: "Tin Street Dodger", caption: "Has the Globe" }),
       use("offer_actions", { actions: [{ label: "Chase the Dodger", test_color: "R", test_dc: 7, test_mode: "advantage", test_why: "Running someone down through a crowd is speed and daring, so it is Red. You know these alleys, which gives you Advantage." }, { label: "Read the crowd", test_color: "U", test_dc: 5 }] }),
     ],
@@ -57,6 +57,6 @@ export async function fakeExtract({ characterText }) {
     campaign_name: "Imported Test", story_so_far: "The hero escaped the plaza with the Globe.", name: characterText.split("\n")[0].replace(/^#\s*/, "") || "Imported Hero",
     level: 2, mana_cost: "{R}{G}", power: 3, toughness: 2, keywords: ["Haste"], art_card: "Zhur-Taa Goblin",
     grimoire: ["Mountain", "Forest", "Stomping Ground", "Gruul Turf", "Skarrg, the Rage Pits", "Sol Ring", "Wastes", "Shock", "Pelt Collector", "Rancor", "Zhur-Taa Goblin", "Burning-Tree Emissary", "Domri's Ambush", "Swiftfoot Boots", "Rhythm of the Wild", "Mayhem Devil", "Gruul Spellbreaker", "Treasure Nabber", "Bolt Bend", "Ghor-Clan Rampager"],
-    reserve: ["Rocky Tar Pit"], hp: 14, treasure: 3, critical_success: "Sol Ring", critical_failure: "Wastes", notes: "Fake extraction for tests.",
+    reserve: ["Rocky Tar Pit"], hp: 14, max_hp: 16, treasure: 3, critical_success: "Sol Ring", critical_failure: "Wastes", notes: "Fake extraction for tests.",
   };
 }

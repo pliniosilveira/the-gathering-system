@@ -1,4 +1,4 @@
-// Pure game rules (rulebook v4.3). No DOM, no network: the browser app and the Node tests share it.
+// Pure game rules (rulebook v4.4). No DOM, no network: the browser app and the Node tests share it.
 // Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
 
 export const COLORS = ["W", "U", "B", "R", "G"];
@@ -12,7 +12,10 @@ export const DOMAINS = {
   R: "impulse, agility, acrobatics, passion and breaking things",
   G: "strength, nature, survival, instinct and sensing danger",
 };
-export const MAX_HP = 20;
+/** Maximum Hit Points are chosen for each character. New ones start from this suggestion. */
+export const SUGGESTED_HP = 10;
+/** Characters saved before maximum HP was a choice had 20. */
+export const maxHp = (p) => p.maxHp || 20;
 export const CLASSIC_CRITS = { success: "Sol Ring", failure: "Wastes" };
 
 /** The Used Card's color bonus. A card of only the test color is the specialist; more colors trade a point for range. */
@@ -80,6 +83,7 @@ export function validateCharacter(ch) {
   const info = levelInfo(level || 1);
   const p = Number(ch.power), t = Number(ch.toughness);
   if (!(p >= 0 && t >= 1)) errors.push("Power must be 0 or more and Toughness at least 1.");
+  if (ch.maxHp != null && !(Number.isInteger(Number(ch.maxHp)) && Number(ch.maxHp) >= 1)) errors.push("Maximum Hit Points must be a whole number, 1 or more.");
   const keywords = (ch.keywords || []).filter(Boolean);
   if (keywords.length > info.keywords) errors.push(`At Level ${level} you may have ${info.keywords} keyword(s), not ${keywords.length}.`);
   return errors;
@@ -139,7 +143,8 @@ export function newPlayer(ch, grimoire, reserve, crit) {
     toughness: Number(ch.toughness),
     keywords: (ch.keywords || []).filter(Boolean),
     art: ch.art || "",
-    hp: MAX_HP,
+    maxHp: Number(ch.maxHp) || SUGGESTED_HP,
+    hp: Number(ch.maxHp) || SUGGESTED_HP,
     dmg: 0,
     down: false,
     falls: 0,
@@ -415,8 +420,46 @@ export function applyDamage(p, amount, getCard = null) {
   return { knockedOut: true, hpLost: excess, equipmentFell: fell };
 }
 
+/** Sets a new maximum. A raise also adds the new points; a cut only trims what no longer fits. */
+export function setMaxHp(p, max) {
+  const raise = Math.max(0, max - maxHp(p));
+  p.maxHp = max;
+  p.hp = Math.min(max, p.hp + raise);
+}
+
+/** Damage to a card on the story table. One with its own HP (Commander status) takes it like the player: Toughness first, then HP. */
+export function damageCard(t, amount) {
+  const n = Math.max(0, Math.floor(amount));
+  if (t.hp == null) { t.dmg += n; return; }
+  const onToughness = Math.min(n, Math.max(0, cardToughness(t) - t.dmg));
+  t.dmg += onToughness;
+  t.hp = Math.max(0, t.hp - (n - onToughness));
+}
+
+/** How a table card is doing: "dead", "knocked out", "defeated" or null while it stands. */
+export function cardFate(t) {
+  if (t.hp === 0) return "dead";
+  if (t.toughness == null || t.dmg < cardToughness(t)) return null;
+  return t.commander ? "knocked out" : "defeated";
+}
+
+/** A villain's HP in words, for when the GM keeps the number secret. */
+export function hpInWords(t) {
+  const left = t.hp / t.maxHp;
+  return left >= 1 ? "unhurt" : left > 0.6 ? "bleeding" : left > 0.3 ? "staggering" : left > 0 ? "hanging by a thread" : "dead";
+}
+
+/** End of combat for the story table: survivors recover their Toughness and fallen villains stand up with the HP they have left. */
+export function restTable(table) {
+  for (const t of table) {
+    t.tapped = false;
+    const fate = cardFate(t);
+    if (!fate || fate === "knocked out") t.dmg = 0;
+  }
+}
+
 export function heal(p, amount) {
-  p.hp = Math.min(MAX_HP, p.hp + Math.max(0, Math.floor(amount)));
+  p.hp = Math.max(p.hp, Math.min(maxHp(p), p.hp + Math.max(0, Math.floor(amount))));
 }
 
 export function recastCost(p) {
@@ -430,7 +473,7 @@ export function standUp(p) {
 }
 
 export function shortRest(p, rng = Math.random) {
-  const healed = Math.floor((MAX_HP - p.hp) / 2);
+  const healed = Math.max(0, Math.floor((maxHp(p) - p.hp) / 2));
   p.hp += healed;
   p.spent = p.innate.map(() => false);
   p.grimoire.push(...p.graveyard);
@@ -440,7 +483,7 @@ export function shortRest(p, rng = Math.random) {
 }
 
 export function longRest(p, rng = Math.random) {
-  p.hp = MAX_HP;
+  p.hp = maxHp(p);
   p.grimoire.push(...p.graveyard, ...p.hand, ...p.exile, ...p.fatigueExile);
   p.graveyard = [];
   p.hand = [];
@@ -451,20 +494,20 @@ export function longRest(p, rng = Math.random) {
 }
 
 export function forcedBreath(p, rng = Math.random) {
-  p.hp = Math.max(0, p.hp - Math.floor(MAX_HP / 3));
+  const hpLost = Math.min(p.hp, Math.floor(maxHp(p) / 3));
+  p.hp -= hpLost;
   p.grimoire.push(...p.graveyard, ...p.hand);
   p.graveyard = [];
   p.hand = [];
   shuffle(p.grimoire, rng);
   const lost = p.grimoire.splice(0, Math.floor(p.grimoire.length / 3));
   p.fatigueExile.push(...lost);
-  return { exiled: lost };
+  return { exiled: lost, hpLost };
 }
 
 export function startCombat(p) {
   p.critDrawnInCombat = false;
-  p.bank = [];
-  p.falls = 0;
+  p.falls = 0; // extra mana stays: what you add for the opening blow belongs to turn 1
 }
 
 /** Start of a combat turn: untap, bank last turn's unspent innate mana, refresh innate mana, draw (unless skipDraw). */

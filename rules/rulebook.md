@@ -1,4 +1,4 @@
-# MTG RPG rulebook v4.3
+# MTG RPG rulebook v4.4
 
 ·
 
@@ -20,7 +20,7 @@ Every character, enemy, place, weapon and spell in this game is a real Magic: Th
 
 ## 1. Your character (the Character Card)
 
-Your character is a Creature card that grows over the campaign, like a Level Up card or [Figure of Destiny], and has the life total of a spellcaster.
+Your character is a Creature card that grows over the campaign, like a Level Up card or [Figure of Destiny], and has a life total like a spellcaster.
 
 Level and mana cost: Your level equals your CMC. You start at Level 1, with a cost such as {R}, {U} or {B}. Each level adds 1 mana to your cost: at Level 2 it becomes {R}{G} or {1}{B}, for example.
 
@@ -28,13 +28,13 @@ Power (P): The damage you deal with physical attacks, in melee or at range with 
 
 Toughness (T): Your first line of defense in combat. Damage marked on Toughness stays for the whole battle and clears only when combat ends (Section 5).
 
-Hit Points (HP): You have 20 HP at most. They are your real vitality. At 0 HP your character dies for good.
+Hit Points (HP): Your real vitality. You choose your maximum when you build the character, together with the GM. There is no fixed number: around 10 makes every fall dangerous, and 20 makes a sturdy hero. You and the GM can raise it later, for example at a level up. At 0 HP your character dies for good.
 
 Keywords: You have 1 keyword ability at Level 1 and gain one more at Levels 3, 5 and 7.
 
 The Character Card stays out of tests: In Destiny Tests your Character Card adds nothing. Your identity already shows in the colors and mana costs of the 20 cards in your Grimoire.
 
-Commander status: Only protagonists, permanent core allies and major villains or arc bosses have a Command Zone. They are knocked out instead of dying and can be recast into the battle (Section 5). Common creatures and minor legendary characters die or leave the fight for good when their Toughness runs out.
+Commander status: Only protagonists, permanent core allies and major villains or arc bosses have a Command Zone. They are knocked out instead of dying and can be recast into the battle (Section 5). They have their own Hit Points, and the GM chooses those of villains and allies when creating them. Common creatures have no Hit Points: they and minor legendary characters die or leave the fight for good when their Toughness runs out.
 
 ### What each level gives you
 
@@ -210,9 +210,9 @@ Exhaustion (empty Grimoire): The Grimoire does not reset when it reaches 0 cards
 
 | Recovery | Where | Cost | Grimoire | HP | Hand |
 |---|---|---|---|---|---|
-| Forced Breath | Anywhere outside combat | Lose 1/3 of your maximum HP (6 of 20) and exile 1/3 of the Grimoire at random, both rounded down | Graveyard and hand return to the Grimoire | No healing | Hand goes back into the Grimoire |
+| Forced Breath | Anywhere outside combat | Lose 1/3 of your maximum HP (3 of 10) and exile 1/3 of the Grimoire at random, both rounded down | Graveyard and hand return to the Grimoire | No healing | Hand goes back into the Grimoire |
 | Short Rest | A brief pause in a safe place | None | Graveyard returns; you may swap cards with the Reserve | Recover half of the HP you are missing, rounded down | Keep your current hand |
-| Long Rest | A safe place, such as a full night of sleep | None | Fully restored, including cards exiled by fatigue; you may swap cards with the Reserve | Back to 20 | Draw a new starting hand of 3 |
+| Long Rest | A safe place, such as a full night of sleep | None | Fully restored, including cards exiled by fatigue; you may swap cards with the Reserve | Back to your maximum | Draw a new starting hand of 3 |
 
 Asking for a rest: You tell the GM you want to rest, and the GM decides whether the moment allows it. The GM can accept, refuse, or accept with a consequence: time runs out, a pursuer catches up, or something finds you in your sleep. If you could see the risk coming, the GM tells you before you decide. If a rest is cut short, the GM says how much of it you still recover.
 
@@ -274,7 +274,7 @@ Keywords work as printed, with these notes.
 | Double Strike | Hits twice. |
 | Deathtouch | Fells any common creature it damages. Against Commander status it causes a knockout. |
 | Trample | Pushes excess damage past a blocker to the original target. |
-| Lifelink | Restores your HP, up to 20. |
+| Lifelink | Restores your HP, up to your maximum. |
 | Flying | Can be blocked only by Flying or Reach. |
 | Vigilance | Attacks without tapping, so you stay on guard. |
 | Haste | Removes summoning sickness and wins a tied initiative. |
@@ -283,7 +283,7 @@ Keywords work as printed, with these notes.
 
 Persistent Toughness: Damage marked on Toughness does not clear at the end of the turn. It stays for the whole battle and clears only when combat ends.
 
-Body and Soul: Your character is both the creature and the player. While they are standing, all damage and all life loss go on Toughness first, whatever the source says: "any target", "target player" or "each opponent". Life gain restores HP, up to 20.
+Body and Soul: Your character is both the creature and the player. While they are standing, all damage and all life loss go on Toughness first, whatever the source says: "any target", "target player" or "each opponent". Life gain restores HP, up to your maximum.
 
 When Toughness runs out: Common creatures and minor legendary characters die or leave the fight at once. A character with Commander status is knocked out, and all excess damage from that blow goes to their HP.
 
