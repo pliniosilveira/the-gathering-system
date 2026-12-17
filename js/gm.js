@@ -19,7 +19,7 @@ export const TOOLS = [
     // an empty thinking block). Tool inputs always arrive word for word.
     name: "narrate",
     description: "Speak to the player: the story text they read. This is the only way they see your narration; text written outside this tool may never reach them. Call it before offer_actions, in the same reply.",
-    input_schema: { type: "object", properties: { text: { type: "string", description: "The narration, in the player's language: plain prose. Link people, creatures, objects and places to their cards: [Card Name|words of the story], for example [Duskwatch Recruiter|dois vigias]. The player sees only the words." } }, required: ["text"] },
+    input_schema: { type: "object", properties: { text: { type: "string", description: "The narration, in the player's language: plain prose, what the characters see and feel, without game terms or explanations of the rules. Link people, creatures, objects and places to their cards: [Card Name|words of the story], for example [Duskwatch Recruiter|dois vigias]. The player sees only the words." } }, required: ["text"] },
   },
   {
     name: "set_location",
