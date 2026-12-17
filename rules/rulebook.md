@@ -198,9 +198,9 @@ Innate mana: The mana symbols of your level give you mana every turn. Level 1 wi
 
 Mana banking: In combat, mana you do not spend stays for your next turns. This lets you cast expensive cards or pay the Commander Tax. When combat ends, banked mana is lost and you are back to your innate mana.
 
-15 minutes per turn: Each full turn, in combat or while channeling mana outside combat, is about 15 minutes of story time.
+15 minutes per turn: Each full turn, in combat or while gathering mana outside combat, is about 15 minutes of story time.
 
-Outside combat: Your innate mana starts untapped and ready. Any spell or Equip cost up to your innate mana resolves at once, and that mana takes 1 turn (15 minutes) to recharge. For a higher cost you use your ready mana and channel only the rest: at Level 1 with {R}, paying Equip {2} uses your {R} and needs 1 more turn of concentration.
+Outside combat: Your innate mana starts untapped and ready. Any spell or Equip cost up to your innate mana resolves at once, and that mana takes 1 turn (15 minutes) to recharge. For a higher cost you use your ready mana and wait for the rest: at Level 1 with {R}, paying Equip {2} uses your {R} and takes 1 more turn (15 minutes) to gather the other mana.
 
 ### Hand, exhaustion and rests
 
@@ -287,7 +287,7 @@ Body and Soul: Your character is both the creature and the player. While they ar
 
 When Toughness runs out: Common creatures and minor legendary characters die or leave the fight at once. A character with Commander status is knocked out, and all excess damage from that blow goes to their HP.
 
-On the ground: Your Equipment falls off and must be equipped again when you stand; enemies may act on it. You have no Toughness, so all damage goes straight to your HP. Your concentration is broken: you cannot play lands, equip or cast spells. Allies and creatures you already have in play keep fighting to defend you.
+On the ground: Your Equipment falls off and must be equipped again when you stand; enemies may act on it. You have no Toughness, so all damage goes straight to your HP. While you are down, you cannot play lands, equip or cast spells. Allies and creatures you already have in play keep fighting to defend you.
 
 Death: A character dies for good at 0 HP, or in a situation the story makes absolutely lethal, such as falling into lava.
 
