@@ -223,7 +223,7 @@ export function buildSystem(rulebook) {
 - The campaign's long-term memory is three documents: campaign_log, world_state and characters. You receive their contents at the start of each session; the player can also edit them by hand.
 - At the end of each scene (a fight won, a place left, a deal struck), append a 3 to 6 sentence summary to campaign_log with write_memory: what happened, names, open threads. When facts about the world change (places discovered, factions' attitude, the fate of characters), replace world_state with the full updated text. Replace characters when the hero's story, bonds or belongings change. Write memory in the player's language.
 
-# Rulebook v4.1
+# Rulebook v4.2
 ${rulebook}`;
 }
 

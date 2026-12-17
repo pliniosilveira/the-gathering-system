@@ -1,4 +1,4 @@
-// Pure game rules (rulebook v4.1). No DOM, no network: the browser app and the Node tests share it.
+// Pure game rules (rulebook v4.2). No DOM, no network: the browser app and the Node tests share it.
 // Cards are referenced by name; `getCard(name)` returns {name, cmc, colors, land, basic, equipment, type}.
 
 export const COLORS = ["W", "U", "B", "R", "G"];
@@ -7,16 +7,15 @@ export const ALLIES = { W: ["G", "U"], U: ["W", "B"], B: ["U", "R"], R: ["B", "G
 export const MAX_HP = 20;
 export const CLASSIC_CRITS = { success: "Sol Ring", failure: "Wastes" };
 
+/** The Used Card's color bonus. A card of only the test color is the specialist; more colors trade a point for range. */
 export function affinity(colors, testColor) {
   if (!colors || colors.length === 0) return 1;
-  let bonus = colors.includes(testColor) ? 3 : 0;
-  for (const ally of ALLIES[testColor]) if (colors.includes(ally)) bonus += 1;
-  return bonus;
+  if (colors.includes(testColor)) return colors.length === 1 ? 4 : 3;
+  return ALLIES[testColor].filter((ally) => colors.includes(ally)).length;
 }
 
 export function cardValue(card) {
   if (!card) return 0;
-  if (card.land) return 1;
   return Math.max(0, Math.floor(card.cmc || 0));
 }
 

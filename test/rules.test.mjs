@@ -26,25 +26,37 @@ function player(grimoire) {
 }
 
 test("affinity follows the rulebook table", () => {
-  assert.equal(R.affinity(["R"], "R"), 3);
-  assert.equal(R.affinity(["R", "G"], "G"), 4);
+  assert.equal(R.affinity(["R"], "R"), 4);
+  assert.equal(R.affinity(["R", "G"], "G"), 3);
+  assert.equal(R.affinity(["R", "U"], "R"), 3);
+  assert.equal(R.affinity(["R", "W"], "G"), 2);
   assert.equal(R.affinity(["B", "R"], "U"), 1);
   assert.equal(R.affinity(["R"], "U"), 0);
   assert.equal(R.affinity([], "W"), 1);
-  assert.equal(R.affinity(["W", "U", "G"], "W"), 5);
+  assert.equal(R.affinity(["W", "U", "B", "R", "G"], "W"), 3);
 });
 
-test("lands count as 1", () => {
-  assert.equal(R.cardValue(getCard("Mountain")), 1);
-  assert.equal(R.cardValue(getCard("Wastes")), 1);
+test("lands are worth 0 in a test and in the Mana Budget, but keep their color bonus", () => {
+  assert.equal(R.cardValue(getCard("Mountain")), 0);
+  assert.equal(R.validateGrimoire(Array(20).fill("Mountain"), getCard, 1).total, 0);
+  const p = player(["Mountain", "Bolt Bend"]);
+  const r = R.evaluateTest(p, R.beginTest(p, { color: "R", dc: 8 }, getCard), getCard);
+  assert.deepEqual([r.values, r.bonus, r.total], [[0, 4], 4, 8]);
 });
 
-test("rulebook example: strong color, Red DC 7, success exactly", () => {
+test("rulebook example: strong color, Red DC 7", () => {
   const p = player(["Impulsive Pilferer", "Swashbuckler Extraordinaire"]);
   const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
   t.used = 1;
   const r = R.evaluateTest(p, t, getCard);
-  assert.equal(r.total, 7);
+  assert.equal(r.total, 8);
+  assert.equal(r.outcome, "success");
+});
+
+test("rulebook example: multicolor, Green DC 9, success exactly", () => {
+  const p = player(["Rhythm of the Wild", "Treasure Nabber"]);
+  const r = R.evaluateTest(p, R.beginTest(p, { color: "G", dc: 9 }, getCard), getCard);
+  assert.equal(r.total, 9);
   assert.equal(r.outcome, "success");
 });
 
@@ -106,7 +118,7 @@ test("empty Grimoire costs 2 HP per missing card and counts 0", () => {
   const t = R.beginTest(p, { color: "R", dc: 7 }, getCard);
   assert.equal(p.hp, 18);
   const r = R.evaluateTest(p, t, getCard);
-  assert.equal(r.total, 7);
+  assert.equal(r.total, 8);
   assert.equal(R.canEffort(p, t, getCard), false);
 });
 

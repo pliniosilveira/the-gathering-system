@@ -1,4 +1,4 @@
-# MTG RPG rulebook v4.1
+# MTG RPG rulebook v4.2
 
 ·
 
@@ -136,18 +136,19 @@ If no critical happened, add up the two cards on the table.
 
 Card value: Each of the 2 final cards adds its printed CMC. A card that costs 0 is worth 0, and X counts as 0.
 
-Lands: A land counts as CMC 1. A double-faced land with a spell on the front uses the CMC of the front face. For Affinity, a land has every color of mana it naturally produces; a colorless land counts as colorless.
+Lands: A land has CMC 0, so it adds nothing to the sum, but it still gives its color bonus when it is the Used Card. A double-faced land with a spell on the front uses the CMC of the front face. For Affinity, a land has every color of mana it naturally produces; a colorless land counts as colorless.
 
-Affinity: Only the Used Card gives it, and all of its colors count.
+Affinity: Only the Used Card gives it. Use the first line of the table that fits the card.
 
 | What the Used Card has | Bonus |
 |---|---|
-| The color of the test | +3 |
-| Each color allied to the test color | +1 |
+| Only the color of the test | +4 |
+| The color of the test and any other color | +3 |
+| Not the test color, but colors allied to it | +1 for each allied color |
 | No color at all (colorless or artifact) | +1 |
 | Only opposed colors | 0 |
 
-The bonus runs from 0 to +5: +3 for a card of exactly the test color, +4 with one allied color as well, +5 with both allied colors.
+The bonus runs from 0 to +4. Mana symbols do not add up: {R}{R} is Red once. Allied colors add nothing to a card that already has the color of the test.
 
 ### Effort
 
@@ -157,9 +158,9 @@ Effort turns a near miss into a success, and you pay for it with faster fatigue.
 
 ### Examples at the table
 
-Strong color (Red test, DC 7). You reveal [Impulsive Pilferer] ({R}, CMC 1) and [Swashbuckler Extraordinaire] ({2}{R}, CMC 3). You narrate the Swashbuckler: Red gives +3. Result: 1 + 3 + 3 = 7. Success, exactly.
+Strong color (Red test, DC 7). You reveal [Impulsive Pilferer] ({R}, CMC 1) and [Swashbuckler Extraordinaire] ({2}{R}, CMC 3). You narrate the Swashbuckler: It is only Red, so it gives +4. Result: 1 + 3 + 4 = 8. Success.
 
-Multicolor (Green test, DC 9). You reveal [Rhythm of the Wild] ({1}{R}{G}, CMC 3) and [Treasure Nabber] ({2}{R}, CMC 3). You narrate Rhythm of the Wild: Green gives +3 and allied Red gives +1. Result: 3 + 3 + 4 = 10. Success.
+Multicolor (Green test, DC 9). You reveal [Rhythm of the Wild] ({1}{R}{G}, CMC 3) and [Treasure Nabber] ({2}{R}, CMC 3). You narrate Rhythm of the Wild: It is Green and another color, so it gives +3. Result: 3 + 3 + 3 = 9. Success, exactly.
 
 Off color (Blue test, DC 8). You reveal [Bolt Bend] ({3}{R}, CMC 4) and [Mayhem Devil] ({1}{B}{R}, CMC 3). Narrating Bolt Bend gives 4 + 3 + 0 = 7, a failure by 1. Narrating the dark side of Mayhem Devil gives 4 + 3 + 1 = 8, because Black is allied to Blue. Success, thanks to roleplay.
 
@@ -169,9 +170,9 @@ Effort (same Blue test, DC 8). You narrated Bolt Bend and got 7. You send Mayhem
 
 Fast: You look only at two cards and add three numbers.
 
-The deck is the character: The same Grimoire serves tests and combat, and the Mana Budget (Section 4) grows it with your level. A balanced deck at its budget passes an on-color Medium test roughly 50% to 65% of the time at every tier.
+The deck is the character: The same Grimoire serves tests and combat, and the Mana Budget (Section 4) grows it with your level. A one-color deck that uses its whole budget passes an on-color Medium test about 60% to 65% of the time, and up to about 80% at Level 1. Decks of several colors pass less often in each color, but in more colors.
 
-Multicolor cards matter: All colors of the Used Card count, and two allied colors (+2) never tie with the exact color (+3).
+Specialists and generalists: A card of one color is the best at its own color (+4). A multicolor card is a little weaker there (+3) but helps in more kinds of test. Two allied colors (+2) never tie with the color of the test.
 
 Real fatigue: The card that gives you the bonus is the card you lose, so your best colors run out first. The chance of a locked Critical Failure is always 1 in N, where N is the number of cards in your Grimoire at that moment: about 6% with 17 cards, 8% with 12, and 12.5% with 8.
 
@@ -183,7 +184,7 @@ Your Grimoire is one deck of 20 cards that is both your skill set and your stami
 
 One deck of 20 cards, singleton: Only 1 copy of each card, except Basic Lands. Once you have 20 cards, adding a new land or spell means moving another card to your Reserve.
 
-Mana Budget: The CMC of your 20 cards added together cannot be more than 35 + 5 × Level: 40 at Level 1, up to 75 at Level 8 (table in Section 1). Lands count as 1 and X counts as 0. You check this only when you build or edit the Grimoire at a rest, never during a test.
+Mana Budget: The CMC of your 20 cards added together cannot be more than 35 + 5 × Level: 40 at Level 1, up to 75 at Level 8 (table in Section 1). Lands and X count as 0. You check this only when you build or edit the Grimoire at a rest, never during a test.
 
 Card Cap: No card in your Grimoire can have a CMC higher than Level + 3, even if it has a cheap alternative cost such as Evoke, Delve or Cycling, or is a split card.
 
